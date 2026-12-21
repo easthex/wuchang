@@ -22,6 +22,16 @@
   const EXECUTE_DMG = 110;
   const EXECUTE_DUR = 0.95;
 
+  /* ---------------- 无常可调参数（支持 URL query 覆盖，不写参数时用默认值） ----------------
+   * 例：index.html?flasks=8&dmgMult=1.5&hurtMult=0.5
+   *   flasks（别名 flask / bottles / healFlasks）   血瓶数量             默认 5（1–20）
+   *   dmgMult（别名 damageMult / dmg）              无常造成伤害倍率     默认 1.0（0.05–20）
+   *   hurtMult（别名 hurt / damageTakenMult）       无常受伤倍率         默认 1.0（0.05–20）
+   */
+  const FLASKS = Math.round(MW.queryNum(['flasks', 'flask', 'bottles', 'healFlasks'], 5, 1, 20));
+  const DMG_MULT = MW.queryNum(['dmgMult', 'damageMult', 'dmg', 'dmg_mult'], 1.0, 0.05, 20);
+  const HURT_MULT = MW.queryNum(['hurtMult', 'hurt', 'damageTakenMult', 'hurt_mult'], 1.0, 0.05, 20);
+
   const SCREEN = (x, y) => [ARENA.cx + x, ARENA.cy + y];
 
   /* ============================================================
@@ -32,7 +42,7 @@
       this.game = game;
       this.maxHp = 120;
       this.maxFeathers = 5;
-      this.maxFlasks = 5;
+      this.maxFlasks = FLASKS;
       this.radius = 20;
       this.seed = 0.7;
       this.trail = new MW.Trail('w');
@@ -305,7 +315,7 @@
       this.trailActive = t > 0.36 && t < 0.62;
       if (!this.executeHit && t >= 0.44) {
         this.executeHit = true;
-        const dealt = b.takeDamage(EXECUTE_DMG, { posture: 0, kind: 'execute' });
+        const dealt = b.takeDamage(EXECUTE_DMG * DMG_MULT, { posture: 0, kind: 'execute' });
         const sp = SCREEN(b.x, b.y);
         g.floatTexts.add(sp[0] + rand(-10, 10), sp[1] - 166, '-' + dealt, { color: '#ffd27a', size: 40, life: 1.2, glow: '#ff7a3a', stroke: 'rgba(40,8,8,0.95)' });
         g.floatTexts.add(sp[0], sp[1] - 214, '处 决', { color: '#fff0cf', size: 34, life: 1.1, glow: '#ff5a3a', stroke: 'rgba(40,8,8,0.95)', pop: 0.3 });
@@ -960,7 +970,7 @@
         // 普通格挡
         h.hitPlayer = true;
         if (h.shape === 'projectile') h.dead = true;
-        const chip = Math.max(1, Math.round(h.dmg * (h.parryable ? 0.35 : 0.65)));
+        const chip = h.dmg > 0 ? Math.max(1, Math.round(h.dmg * (h.parryable ? 0.35 : 0.65) * HURT_MULT)) : 0;
         p.hp = Math.max(0, p.hp - chip);
         p.hpDelayWait = 0.35; p.hitFlash = 0.7;
         this.stats.damageTaken += chip;
@@ -982,10 +992,11 @@
       const srcX = h.follow ? this.boss.x : (h.shape === 'projectile' ? h.x - Math.cos(h.dir) * 20 : h.x);
       const srcY = h.follow ? this.boss.y : (h.shape === 'projectile' ? h.y - Math.sin(h.dir) * 20 : h.y);
       const ang = Math.atan2(p.y - srcY, p.x - srcX);
-      const ok = p.hurt(h.dmg, h.knock, ang);
+      const taken = h.dmg > 0 ? Math.max(1, Math.round(h.dmg * HURT_MULT)) : 0;
+      const ok = p.hurt(taken, h.knock, ang);
       if (ok) {
-        this.stats.damageTaken += Math.round(h.dmg);
-        if (p.state !== 'dead') this.onPlayerHurt(h, Math.round(h.dmg));
+        this.stats.damageTaken += taken;
+        if (p.state !== 'dead') this.onPlayerHurt(h, taken);
       }
     }
 
@@ -1201,7 +1212,7 @@
       this.summons.tryBlockFeedback(p.x, p.y, p.facing, opts.range, half);
       if (!b || b.state === 'dead' || b.state === 'intro' || b.untargetable) return false;
       if (!hitArc(p.x, p.y, p.facing, opts.range, half, b.x, b.y, b.radius)) return false;
-      const dealt = b.takeDamage(dmg, { posture: opts.posture || 0 });
+      const dealt = b.takeDamage(dmg * DMG_MULT, { posture: opts.posture || 0 });
       if (dealt <= 0) return false;
       const kind = opts.kind || 'light';
       this.registerHit(dealt, kind, opts);
@@ -1259,12 +1270,12 @@
       const behind = b.isVulnerableToBack() && Math.abs(angleDiff(toPlayer, b.facing)) > 1.82;
       if (behind) {
         // 背击：先造成伤害，再令其跪倒
-        const dealt = b.takeDamage(HEAVY_CFG.dmg, { posture: 0 });
+        const dealt = b.takeDamage(HEAVY_CFG.dmg * DMG_MULT, { posture: 0 });
         if (dealt <= 0) return false;
         this.registerHit(dealt, 'heavy', {});
         if (b.state !== 'dead' && b.state !== 'phaseTransition') b.kneel();
       } else {
-        const dealt = b.takeDamage(HEAVY_CFG.dmg, { posture: 32 });
+        const dealt = b.takeDamage(HEAVY_CFG.dmg * DMG_MULT, { posture: 32 });
         if (dealt <= 0) return false;
         this.registerHit(dealt, 'heavy', { label: '重斩 · 架势冲击' });
       }
@@ -1727,7 +1738,8 @@
           if (this.bossTrailActive(b)) this.trailB.push(wp, b.phase === 2 ? 0.17 : 0.15);
         } else if (it.kind === 'x') {
           const s = it.s;
-          const charge = s.charging ? clamp(1 - s.fireT / MW.summons.XIAOMEI_CHARGE, 0, 1) : 0;
+          const chargeDur = MW.summons.XIAOMEI_CHARGE;
+          const charge = (s.charging && chargeDur > 0) ? clamp(1 - s.fireT / chargeDur, 0, 1) : 0;
           const scale = s.spawnT >= s.spawnDur ? 1 : MW.easeOutBack(clamp(s.spawnT / s.spawnDur, 0, 1));
           MW.summons.drawXiaomei(ctx, ARENA.cx + s.x, ARENA.cy + s.y, t, {
             facing: s.facing, seed: s.seed, charge, flash: s.flash, scale,
@@ -1945,8 +1957,15 @@
       }
       // 血瓶
       ctx.font = `600 12px ${sans}`; ctx.fillStyle = '#d9c39c'; ctx.fillText('血', 258, 84);
-      for (let i = 0; i < p.maxFlasks; i++) {
-        this.drawGourdIcon(ctx, 281 + i * 22, 84, 8.2, i < p.flasks);
+      if (p.maxFlasks <= 8) {
+        const fSp = Math.min(22, 124 / Math.max(1, p.maxFlasks - 1));
+        const fS = Math.min(8.2, fSp * 0.42);
+        for (let i = 0; i < p.maxFlasks; i++) {
+          this.drawGourdIcon(ctx, 281 + i * fSp, 84, fS, i < p.flasks);
+        }
+      } else {
+        ctx.font = `700 14px ${sans}`; ctx.fillStyle = '#f1dfc4'; ctx.textAlign = 'left';
+        ctx.fillText(`${p.flasks} / ${p.maxFlasks}`, 281, 84);
       }
       // 技能状态徽章
       const ready = canCast && p.skillCooldown <= 0 && !['dead', 'execute', 'hurt'].includes(p.state);
@@ -2055,10 +2074,16 @@
       ctx.fillText('云顶城 · 血月夜', 1256, 79);
       if (this.phase2) {
         const sm = this.summons;
-        const next = Math.max(0, Math.ceil(MW.summons.YUXIA_INTERVAL - sm.timer));
+        const max = MW.summons.XIAOMEI_MAX;
         ctx.font = `600 11.5px ${sans}`;
-        ctx.fillStyle = sm.xiaomei.length >= MW.summons.XIAOMEI_MAX ? '#ff9a86' : 'rgba(255,196,170,0.85)';
-        ctx.fillText(sm.yuxia ? `瑜夏抚琴 · 小美 ${sm.xiaomei.length}/${MW.summons.XIAOMEI_MAX}` : `小美 ${sm.xiaomei.length}/${MW.summons.XIAOMEI_MAX} · 琴音 ${next}s`, 1256, 99);
+        if (max <= 0) {
+          ctx.fillStyle = 'rgba(200,196,190,0.6)';
+          ctx.fillText('琴音召唤 · 已关闭', 1256, 99);
+        } else {
+          const next = Math.max(0, Math.ceil(MW.summons.YUXIA_INTERVAL - sm.timer));
+          ctx.fillStyle = sm.xiaomei.length >= max ? '#ff9a86' : 'rgba(255,196,170,0.85)';
+          ctx.fillText(sm.yuxia ? `瑜夏抚琴 · 小美 ${sm.xiaomei.length}/${max}` : `小美 ${sm.xiaomei.length}/${max} · 琴音 ${next}s`, 1256, 99);
+        }
       }
 
       /* ---------- 底部按键提示 ---------- */

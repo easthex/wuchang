@@ -112,6 +112,26 @@
     return String(m).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
   }
 
+  /* ---------------- URL query 参数工具 ----------------
+   * queryNum(keys, def, min, max)：从 location.search 读取数字参数，
+   * 支持多个别名；缺失 / 非数字时回退 def，越界时夹到 [min, max]。
+   */
+  const QUERY = (() => {
+    try { return new URLSearchParams(window.location.search || ''); } catch (e) { return new URLSearchParams(''); }
+  })();
+  function queryNum(keys, def, min, max) {
+    if (typeof keys === 'string') keys = [keys];
+    for (const k of keys) {
+      if (!QUERY.has(k)) continue;
+      const raw = QUERY.get(k);
+      if (raw === null || raw === '') continue;
+      const v = Number(raw);
+      if (!Number.isFinite(v)) continue;
+      return clamp(v, min, max);
+    }
+    return def;
+  }
+
   /* ---------------- 输入 ---------------- */
   const GAME_KEYS = new Set([
     'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyJ', 'KeyK', 'KeyL', 'KeyU', 'KeyI', 'KeyO',
@@ -167,4 +187,5 @@
   MW.chance = chance; MW.roundRect = roundRect; MW.ellipseClamp = ellipseClamp;
   MW.worldToScreen = worldToScreen; MW.hitArc = hitArc; MW.hitCircle = hitCircle;
   MW.hitCapsule = hitCapsule; MW.formatTime = formatTime; MW.Input = Input;
+  MW.QUERY = QUERY; MW.queryNum = queryNum;
 })();

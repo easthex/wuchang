@@ -1,26 +1,46 @@
 /* ============================================================
  * summons.js : 红岚二阶段「琴音召灵」
- *   - 瑜夏：每 15 秒现身抚琴，召唤小美后消散（幻影 · 不可攻击）
- *   - 小美：无敌，每 5 秒向无常喷出火球，场上最多 3 只
+ *   - 瑜夏：每隔 YUXIA_INTERVAL 秒现身抚琴，召唤小美后消散（幻影 · 不可攻击）
+ *   - 小美：无敌，每 XIAOMEI_FIRE_INTERVAL 秒喷火球，场上最多 XIAOMEI_MAX 只
+ *   - 所有数值均可在 URL query 中临时覆盖，见下方说明
  * ============================================================ */
 (function () {
   'use strict';
   const MW = window.MW;
   const { TAU, ARENA, clamp, lerp, easeOutBack, rand, chance, choice, dist, hitArc } = MW;
 
-  const YUXIA_INTERVAL = 10;        // 二阶段每隔 15 秒瑜夏现身一次
-  const YUXIA_APPEAR = 0.55;        // 现身淡入
-  const YUXIA_PLAY = 2.4;           // 抚琴时长（结束时召唤小美）
-  const YUXIA_VANISH = 0.8;         // 消散淡出
-  const XIAOMEI_MAX = 5;            // 场上最多 3 只小美
-  const XIAOMEI_FIRE_INTERVAL = 3;  // 每 5 秒喷一次火球
-  const XIAOMEI_CHARGE = 0.55;      // 喷火前摇（鼻尖蓄光）
-  const XIAOMEI_RADIUS = 26;
-  const FIREBALL_SPEED = 400;
-  const FIREBALL_DMG = 14;
-  const FIREBALL_KNOCK = 14;
-  const FIREBALL_LIFE = 2.6;
-  const FIREBALL_RADIUS = 20;
+  /* ---------------- URL query 覆盖（不写参数时用默认值） ----------------
+   * 例：index.html?yuxiaInterval=10&xiaomeiMax=5&fireInterval=3&fireDmg=14
+   * 参数名不区分大小写；非法值 / 越界值自动忽略或限制到合法范围。
+   *   yuxiaInterval（别名 yuxia）  瑜夏出现间隔（秒）   默认 10
+   *   yuxiaAppear                 现身淡入（秒）       默认 0.55
+   *   yuxiaPlay                   抚琴时长（秒）       默认 2.4
+   *   yuxiaVanish                 消散淡出（秒）       默认 0.8
+   *   xiaomeiMax（别名 xiaomei）   小美数量上限         默认 5（0 = 禁用召唤）
+   *   fireInterval（别名 fire）    小美喷火间隔（秒）   默认 3
+   *   charge                      喷火前摇（秒）       默认 0.55
+   *   xiaomeiRadius               小美受击判定半径     默认 26
+   *   fireSpeed                   火球速度             默认 400
+   *   fireDmg                     火球伤害             默认 14
+   *   fireKnock                   火球击退             默认 14
+   *   fireLife                    火球存活（秒）       默认 2.6
+   *   fireRadius                  火球判定半径         默认 20
+   */
+  const qNum = MW.queryNum;
+
+  const YUXIA_INTERVAL = qNum(['yuxiaInterval', 'yuxia', 'yuxia_interval'], 10, 1, 600);        // 二阶段每隔多少秒瑜夏现身一次
+  const YUXIA_APPEAR = qNum(['yuxiaAppear', 'yuxia_appear'], 0.55, 0, 5);                      // 现身淡入
+  const YUXIA_PLAY = qNum(['yuxiaPlay', 'yuxia_play'], 2.4, 0, 30);                           // 抚琴时长（结束时召唤小美）
+  const YUXIA_VANISH = qNum(['yuxiaVanish', 'yuxia_vanish'], 0.8, 0, 5);                      // 消散淡出
+  const XIAOMEI_MAX = Math.round(qNum(['xiaomeiMax', 'xiaomei', 'xiaomei_max', 'maxXiaomei'], 5, 0, 12)); // 场上最多几只小美
+  const XIAOMEI_FIRE_INTERVAL = qNum(['fireInterval', 'fire', 'fire_interval', 'xiaomeiFire'], 3, 0.2, 60); // 每几秒喷一次火球
+  const XIAOMEI_CHARGE = qNum(['charge', 'fireCharge', 'xiaomeiCharge'], 0.55, 0, 5);         // 喷火前摇（鼻尖蓄光）
+  const XIAOMEI_RADIUS = qNum(['xiaomeiRadius', 'xiaomei_radius'], 26, 6, 80);
+  const FIREBALL_SPEED = qNum(['fireSpeed', 'fireballSpeed', 'fire_speed'], 400, 40, 2000);
+  const FIREBALL_DMG = Math.round(qNum(['fireDmg', 'fireballDmg', 'fire_dmg'], 14, 0, 999));
+  const FIREBALL_KNOCK = qNum(['fireKnock', 'fireballKnock', 'fire_knock'], 14, 0, 100);
+  const FIREBALL_LIFE = qNum(['fireLife', 'fireballLife', 'fire_life'], 2.6, 0.2, 20);
+  const FIREBALL_RADIUS = qNum(['fireRadius', 'fireballRadius', 'fire_radius'], 20, 4, 120);
 
   const YUXIA_SPOTS = [[-430, -62], [430, -62], [-300, -150], [300, -150], [0, -178]];
   const S = (x, y) => [ARENA.cx + x, ARENA.cy + y];
@@ -80,8 +100,8 @@
         }
       }
 
-      /* ---------- 每 15 秒一次的召唤计时（仅二阶段） ---------- */
-      if (this.phaseActive) {
+      /* ---------- 每隔 YUXIA_INTERVAL 秒一次的召唤计时（仅二阶段） ---------- */
+      if (XIAOMEI_MAX > 0 && this.phaseActive) {
         this.timer += dt;
         if (this.timer >= YUXIA_INTERVAL && !this.yuxia) {
           this.timer -= YUXIA_INTERVAL;
@@ -136,7 +156,7 @@
       const g = this.game;
       if (this.xiaomei.length >= XIAOMEI_MAX) {
         const sp = S(y.x, y.y);
-        g.floatTexts.add(sp[0], sp[1] - 150, '场上已满 · 3/3', { color: '#cfe0f0', size: 18, life: 0.9, stroke: 'rgba(16,12,20,0.95)' });
+        g.floatTexts.add(sp[0], sp[1] - 150, `场上已满 · ${XIAOMEI_MAX}/${XIAOMEI_MAX}`, { color: '#cfe0f0', size: 18, life: 0.9, stroke: 'rgba(16,12,20,0.95)' });
         return;
       }
       // 在瑜夏周围找一个不与现有小美重叠的落点
@@ -715,6 +735,8 @@
 
   MW.summons = {
     SummonDirector, drawYuxia, drawXiaomei,
-    YUXIA_INTERVAL, XIAOMEI_MAX, XIAOMEI_CHARGE, XIAOMEI_FIRE_INTERVAL,
+    YUXIA_INTERVAL, YUXIA_APPEAR, YUXIA_PLAY, YUXIA_VANISH,
+    XIAOMEI_MAX, XIAOMEI_FIRE_INTERVAL, XIAOMEI_CHARGE, XIAOMEI_RADIUS,
+    FIREBALL_SPEED, FIREBALL_DMG, FIREBALL_KNOCK, FIREBALL_LIFE, FIREBALL_RADIUS,
   };
 })();
