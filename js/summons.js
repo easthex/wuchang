@@ -8,12 +8,12 @@
   const MW = window.MW;
   const { TAU, ARENA, clamp, lerp, easeOutBack, rand, chance, choice, dist, hitArc } = MW;
 
-  const YUXIA_INTERVAL = 15;        // 二阶段每隔 15 秒瑜夏现身一次
+  const YUXIA_INTERVAL = 10;        // 二阶段每隔 15 秒瑜夏现身一次
   const YUXIA_APPEAR = 0.55;        // 现身淡入
   const YUXIA_PLAY = 2.4;           // 抚琴时长（结束时召唤小美）
   const YUXIA_VANISH = 0.8;         // 消散淡出
-  const XIAOMEI_MAX = 3;            // 场上最多 3 只小美
-  const XIAOMEI_FIRE_INTERVAL = 5;  // 每 5 秒喷一次火球
+  const XIAOMEI_MAX = 5;            // 场上最多 3 只小美
+  const XIAOMEI_FIRE_INTERVAL = 3;  // 每 5 秒喷一次火球
   const XIAOMEI_CHARGE = 0.55;      // 喷火前摇（鼻尖蓄光）
   const XIAOMEI_RADIUS = 26;
   const FIREBALL_SPEED = 400;
