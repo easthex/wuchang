@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0b0a12">
+  <title>明末：渊虚之羽 — 无常 VS 红岚</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app">
+    <div id="stage">
+      <canvas id="game" width="1280" height="720" aria-label="无常对红岚 Boss 战"></canvas>
+
+      <!-- 标题画面 -->
+      <div id="titleScreen" class="overlay show">
+        <div class="title-left">
+          <div class="eyebrow"><span class="eyebrow-line"></span>明末 · 云顶城 · 血月夜</div>
+          <div class="title-row">
+            <div class="title-seal">渊<br>虚</div>
+            <div>
+              <h1>明末：渊虚之羽</h1>
+              <div class="sub-en">FALLEN FEATHERS · DUEL UNDER THE BLOOD MOON</div>
+            </div>
+          </div>
+          <div class="versus">
+            <div class="fighter">
+              <b>无常</b>
+              <span>齐云初雪 · 执刀者</span>
+            </div>
+            <div class="vs">VS</div>
+            <div class="fighter boss">
+              <b>红岚</b>
+              <span>血羽剑主 · 羽化之刃</span>
+            </div>
+          </div>
+          <p class="tagline">五连斩回羽，重击破背，打剑式弹反，闪身斩穿魂。<br>在血月沉落之前，让红岚的剑为你而停。</p>
+
+          <div class="controls-grid">
+            <div class="ctrl"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><div><b>移动</b><span>斜 45° 走位 · 八方向身法</span></div></div>
+            <div class="ctrl"><kbd>J</kbd><div><b>五连斩</b><span>第二击回 1 羽 · 第五击回 2 羽</span></div></div>
+            <div class="ctrl"><kbd>K</kbd><div><b>重击 / 处决</b><span>击中背部令其跪倒 · 近身再按处决</span></div></div>
+            <div class="ctrl"><kbd>L</kbd><div><b>打剑式</b><span>按住格挡 · 精准防御令红岚踉跄</span></div></div>
+            <div class="ctrl"><kbd>U</kbd><div><b>闪身斩</b><span>消耗 2 羽毛 · 两段快速连斩</span></div></div>
+            <div class="ctrl"><kbd>I</kbd><div><b>闪避</b><span>0.2 秒无敌帧 · 无敌帧内受击回 1 羽</span></div></div>
+            <div class="ctrl"><kbd>O</kbd><div><b>饮血</b><span>共 5 瓶 · 每瓶回复气血</span></div></div>
+            <div class="ctrl"><kbd>Esc</kbd><kbd>M</kbd><div><b>暂停 / 静音</b><span>红岚会变招，留意招式预警</span></div></div>
+          </div>
+
+          <div class="start-row">
+            <button id="startBtn" class="btn primary" type="button">踏 入 血 月</button>
+            <span class="hint">按 <kbd>Enter</kbd> / <kbd>空格</kbd> 开始</span>
+          </div>
+          <div class="footnote">斜 45° 俯视 Boss 战 · 程序化国风配乐 · 建议开启声音（<kbd>M</kbd> 静音）</div>
+        </div>
+        <div class="title-vertical">血月照云顶 · 双刃问生死</div>
+      </div>
+
+      <!-- 开场字幕 -->
+      <div id="introCard" class="overlay hidden">
+        <div class="intro-inner">
+          <div class="intro-kicker">— 血 月 夜 · 云 顶 城 —</div>
+          <div class="intro-name">红 岚</div>
+          <div class="intro-line"></div>
+          <div class="intro-sub">血 羽 剑 主</div>
+          <div class="intro-quote">“剑既出鞘，便无归路。”</div>
+          <div class="intro-skip">按任意键跳过</div>
+        </div>
+      </div>
+
+      <!-- 暂停 -->
+      <div id="pauseScreen" class="overlay hidden">
+        <div class="modal pause-card">
+          <div class="modal-kicker">PAUSED</div>
+          <h2>暂 停</h2>
+          <div class="pause-grid">
+            <div><kbd>WASD</kbd><span>移动</span></div>
+            <div><kbd>J</kbd><span>五连斩 · 二击回 1 羽 / 五击回 2 羽</span></div>
+            <div><kbd>K</kbd><span>重击 · 背击跪倒 · 近身再按处决</span></div>
+            <div><kbd>L</kbd><span>打剑式 · 精准格挡令其踉跄</span></div>
+            <div><kbd>U</kbd><span>闪身斩 · 耗 2 羽 · 两段连斩</span></div>
+            <div><kbd>I</kbd><span>闪避 · 0.2 秒无敌 · 无敌帧受击回 1 羽</span></div>
+            <div><kbd>O</kbd><span>饮血 · 5 瓶</span></div>
+            <div><kbd>M</kbd><span>静音 / 恢复声音</span></div>
+          </div>
+          <div class="modal-actions">
+            <button id="resumeBtn" class="btn primary" type="button">继续战斗</button>
+            <span class="hint"><kbd>Esc</kbd> / <kbd>P</kbd> 继续</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 结算 -->
+      <div id="resultScreen" class="overlay hidden">
+        <div class="modal result-card">
+          <div id="resultSeal" class="result-seal">胜</div>
+          <div class="modal-kicker">DUEL UNDER THE BLOOD MOON</div>
+          <h2 id="resultTitle">血月已寂</h2>
+          <p id="resultSub"></p>
+          <div id="resultStats" class="result-stats"></div>
+          <div class="modal-actions">
+            <button id="retryBtn" class="btn primary" type="button">再战红岚</button>
+            <button id="titleBtn" class="btn ghost" type="button">返回标题</button>
+          </div>
+          <div class="hint"><kbd>R</kbd> / <kbd>Enter</kbd> 再战 · <kbd>Esc</kbd> 返回标题</div>
+        </div>
+      </div>
+
+      <button id="muteBtn" class="mute-btn" type="button" title="切换声音 (M)">声音：开</button>
+      <div id="fatal" class="hidden"></div>
+    </div>
+  </div>
+
+  <script src="js/utils.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/characters.js"></script>
+  <script src="js/effects.js"></script>
+  <script src="js/boss.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
