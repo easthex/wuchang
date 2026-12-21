@@ -559,6 +559,7 @@
       this.trailB = new MW.Trail('b');
       this.boss = new MW.Boss(this);
       this.player = new Player(this);
+      this.summons = new MW.summons.SummonDirector(this);
       this.hazards = [];
       this.ghosts = [];
       this.dodgedCasts = new Set();
@@ -648,6 +649,7 @@
       this.particles.clear(); this.floatTexts.clear();
       this.trailW.clear(); this.trailB.clear();
       this.player.reset(); this.boss.reset();
+      this.summons.reset();
       this.ghosts.length = 0; this.dodgedCasts = new Set();
       this.time = 0; this.fightTime = 0; this.phase2 = false;
       this.slowmo = 0; this.hitstop = 0; this.shakeMag = 0; this.flash = null; this.banner = null; this.moveCallout = null;
@@ -660,13 +662,13 @@
 
     returnToTitle() {
       this.mode = 'title';
-      this.hideOverlay('result'); this.hideOverlay('pause'); this.hideOverlay('intro');
-      this.showOverlay('title');
+      this.hideOverlay('result'); this.hideOverlay('pause'); this.hideOverlay('intro');      this.showOverlay('title');
       this.audio.duck(false);
       this.audio.playMusic('title');
       this.titleT = 0;
       this.player.invuln = 0;
       this.hitstop = 0; this.slowmo = 0; this.shakeMag = 0;
+      this.summons.clearAll();
     }
 
     togglePause(force) {
@@ -792,6 +794,7 @@
       // 更新角色与判定
       this.player.update(dt);
       this.boss.update(dt);
+      this.summons.update(dt);
       this.resolveBodies(dt);
       this.updateHazards(dt);
       this.updateGhosts(dt);
@@ -945,7 +948,7 @@
             const px = h.x, py = h.y;
             h.dead = true; h.parried = true;
             this.parryFx(px, py, true);
-            this.boss.onParried(h);
+            if (h.owner !== 'summon') this.boss.onParried(h);
           } else {
             h.parried = true; h.dead = true;
             this.parryFx(p.x + Math.cos(p.facing) * 46, p.y + Math.sin(p.facing) * 40, false);
@@ -1010,7 +1013,8 @@
     }
 
     onParry(h, isProjectile) {
-      this.showBanner('精 准 格 挡', isProjectile ? '剑气反震' : '打剑式 · 破势', { dur: 0.85, color: '#ffe4a6', style: 'parry' });
+      const sub = h && h.style === 'fireball' ? '烈焰反震' : (isProjectile ? '剑气反震' : '打剑式 · 破势');
+      this.showBanner('精 准 格 挡', sub, { dur: 0.85, color: '#ffe4a6', style: 'parry' });
     }
 
     onPlayerHurt(h, dmg) {
@@ -1025,6 +1029,7 @@
     onPlayerDeath() {
       this.audio.sfx('death');
       this.boss.clearAllHazards();
+      this.summons.clearAll();
       if (this.boss.state === 'attack') this.boss.cancelCurrentAttack(false);
       this.boss.state = 'idle'; this.boss.think = 999; this.boss.untargetable = false; this.boss.visible = true; this.boss.jumpZ = 0; this.boss.levitate = 0; this.boss.airborne = false;
       this.slowmo = 0.4; this.addShake(11); this.addHitstop(0.035);
@@ -1087,6 +1092,7 @@
 
     onPhase2() {
       this.phase2 = true;
+      this.summons.timer = 0;
       this.slowmo = Math.max(this.slowmo, 0.1);
       this.addShake(11);
       this.flashScreen('rgba(255,90,70,0.3)', 0.4);
@@ -1100,6 +1106,7 @@
     }
 
     onBossDeath() {
+      this.summons.clearAll();
       this.slowmo = 0.35;
       this.addHitstop(0.045); this.addShake(14);
       this.flashScreen('rgba(255,235,215,0.38)', 0.4);
@@ -1190,8 +1197,9 @@
      * ============================================================ */
     playerHit(dmg, opts) {
       const b = this.boss, p = this.player;
-      if (!b || b.state === 'dead' || b.state === 'intro' || b.untargetable) return false;
       const half = (opts.arc * Math.PI / 180) / 2;
+      this.summons.tryBlockFeedback(p.x, p.y, p.facing, opts.range, half);
+      if (!b || b.state === 'dead' || b.state === 'intro' || b.untargetable) return false;
       if (!hitArc(p.x, p.y, p.facing, opts.range, half, b.x, b.y, b.radius)) return false;
       const dealt = b.takeDamage(dmg, { posture: opts.posture || 0 });
       if (dealt <= 0) return false;
@@ -1243,8 +1251,9 @@
 
     playerHeavyHit() {
       const b = this.boss, p = this.player;
-      if (!b || b.state === 'dead' || b.state === 'intro' || b.untargetable) return false;
       const half = (HEAVY_CFG.arc * Math.PI / 180) / 2;
+      this.summons.tryBlockFeedback(p.x, p.y, p.facing, HEAVY_CFG.range, half);
+      if (!b || b.state === 'dead' || b.state === 'intro' || b.untargetable) return false;
       if (!hitArc(p.x, p.y, p.facing, HEAVY_CFG.range, half, b.x, b.y, b.radius)) return false;
       const toPlayer = Math.atan2(p.y - b.y, p.x - b.x);
       const behind = b.isVulnerableToBack() && Math.abs(angleDiff(toPlayer, b.facing)) > 1.82;
@@ -1535,6 +1544,7 @@
       this.drawBraziers(ctx);
       this.ambient.drawLeaves(ctx);
       MW.fx.drawGroundHazards(ctx, this, this.t);
+      this.summons.drawTelegraphs(ctx);
       this.drawGhosts(ctx);
       this.drawShadows(ctx);
       this.drawCharactersWorld(ctx);
@@ -1679,11 +1689,18 @@
     drawCharactersWorld(ctx) {
       const p = this.player, b = this.boss, t = this.t;
       const playerOnTop = ['kneel', 'recover'].includes(b.state) || p.state === 'execute';
-      const list = playerOnTop
-        ? [{ y: b.y, isP: false }, { y: p.y, isP: true }]
-        : [{ y: p.y, isP: true }, { y: b.y, isP: false }].sort((a, c) => a.y - c.y);
+      const list = [];
+      if (b.visible) list.push({ y: b.y, kind: 'b' });
+      list.push({ y: p.y, kind: 'p' });
+      for (const s of this.summons.xiaomei) list.push({ y: s.y, kind: 'x', s });
+      if (this.summons.yuxia) list.push({ y: this.summons.yuxia.y, kind: 'y', s: this.summons.yuxia });
+      list.sort((a, c) => a.y - c.y);
+      if (playerOnTop) {
+        const i = list.findIndex((it) => it.kind === 'p');
+        if (i >= 0) list.push(list.splice(i, 1)[0]);
+      }
       for (const it of list) {
-        if (it.isP) {
+        if (it.kind === 'p') {
           const pose = MW.characters.wuchangPose(p, t);
           const px = ARENA.cx + p.x, py = ARENA.cy + p.y;
           const wp = MW.characters.drawWuchang(ctx, px, py, p.facing, pose, t);
@@ -1692,8 +1709,7 @@
             const life = p.state === 'heavy' ? 0.2 : p.state === 'skill' ? 0.19 : p.state === 'execute' ? 0.22 : (p.attackIndex === 4 ? 0.22 : 0.16);
             this.trailW.push(wp, life);
           }
-        } else {
-          if (!b.visible) continue;
+        } else if (it.kind === 'b') {
           // 二阶段 / 转阶段的红焰气场
           if ((this.phase2 || b.state === 'phaseTransition') && b.state !== 'dead') {
             const sx = ARENA.cx + b.x, sy = ARENA.cy + b.y - 58 - (b.levitate || 0);
@@ -1709,6 +1725,19 @@
           const wp = MW.characters.drawHongLan(ctx, bx, by, b.facing, pose, t, b.phase);
           if (b.hitFlash > 0.04) this.drawHitFlash(ctx, bx, by - 78, 70, b.hitFlash, '255,230,196', '255,96,70');
           if (this.bossTrailActive(b)) this.trailB.push(wp, b.phase === 2 ? 0.17 : 0.15);
+        } else if (it.kind === 'x') {
+          const s = it.s;
+          const charge = s.charging ? clamp(1 - s.fireT / MW.summons.XIAOMEI_CHARGE, 0, 1) : 0;
+          const scale = s.spawnT >= s.spawnDur ? 1 : MW.easeOutBack(clamp(s.spawnT / s.spawnDur, 0, 1));
+          MW.summons.drawXiaomei(ctx, ARENA.cx + s.x, ARENA.cy + s.y, t, {
+            facing: s.facing, seed: s.seed, charge, flash: s.flash, scale,
+          });
+        } else if (it.kind === 'y') {
+          const yy = it.s;
+          const play = yy.state === 'play' ? clamp(yy.t / 2.4, 0, 1) : (yy.state === 'vanish' ? 1 : 0);
+          MW.summons.drawYuxia(ctx, ARENA.cx + yy.x, ARENA.cy + yy.y, t, {
+            alpha: yy.alpha, play, seed: yy.seed,
+          });
         }
       }
     }
@@ -1732,7 +1761,8 @@
         if (h.t < h.delay - 0.02) continue;
         const k = clamp((h.t - (h.delay - 0.02)) / 0.08, 0.2, 1);
         ctx.save(); ctx.globalAlpha = k;
-        MW.fx.drawProjectile(ctx, h, this.t);
+        if (h.style === 'fireball') MW.fx.drawFireball(ctx, h, this.t);
+        else MW.fx.drawProjectile(ctx, h, this.t);
         ctx.restore();
       }
     }
@@ -2023,6 +2053,13 @@
       ctx.fillText(this.audio.muted ? 'M · 声音已关' : 'M · 声音开', 1256, 59);
       ctx.fillStyle = 'rgba(230,208,178,0.5)'; ctx.font = `500 11.5px ${sans}`;
       ctx.fillText('云顶城 · 血月夜', 1256, 79);
+      if (this.phase2) {
+        const sm = this.summons;
+        const next = Math.max(0, Math.ceil(MW.summons.YUXIA_INTERVAL - sm.timer));
+        ctx.font = `600 11.5px ${sans}`;
+        ctx.fillStyle = sm.xiaomei.length >= MW.summons.XIAOMEI_MAX ? '#ff9a86' : 'rgba(255,196,170,0.85)';
+        ctx.fillText(sm.yuxia ? `瑜夏抚琴 · 小美 ${sm.xiaomei.length}/${MW.summons.XIAOMEI_MAX}` : `小美 ${sm.xiaomei.length}/${MW.summons.XIAOMEI_MAX} · 琴音 ${next}s`, 1256, 99);
+      }
 
       /* ---------- 底部按键提示 ---------- */
       const items = [['WASD', '移动'], ['J', '五连斩'], ['K', '重击 / 处决'], ['L', '打剑式'], ['U', '闪身斩 · 2羽'], ['I', '闪避'], ['O', '饮血'], ['Esc', '暂停']];

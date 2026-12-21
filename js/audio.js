@@ -614,6 +614,36 @@
           for (const [f, d, g] of [[1480, 0.4, 0.25], [2220, 0.3, 0.18], [3330, 0.22, 0.1]]) tone('sine', f, f * 0.99, d, g);
           this.noise(t, 0.05, 5000, 0.8, 0.35, 'highpass');
           break;
+        case 'pipa':
+          // 琵琶轮指：短促明亮的拨弦
+          for (const [d2, f, g] of [[0, 659.25, 0.16], [0.11, 783.99, 0.14], [0.22, 880, 0.15], [0.33, 987.77, 0.13], [0.46, 880, 0.12], [0.6, 783.99, 0.11]]) {
+            tone('triangle', f, f * 0.995, 0.55, g, d2);
+            tone('sawtooth', f * 2, f * 2, 0.22, g * 0.28, d2);
+            this.noise(t + d2, 0.03, 4600, 1.4, 0.12 * vol, 'bandpass');
+          }
+          break;
+        case 'pipaNote':
+          tone('triangle', 880, 876, 0.45, 0.1);
+          tone('sawtooth', 1760, 1755, 0.18, 0.03);
+          this.noise(t, 0.025, 4800, 1.4, 0.05 * vol, 'bandpass');
+          break;
+        case 'summon':
+          for (const [d2, f, g] of [[0, 523.25, 0.14], [0.08, 659.25, 0.13], [0.16, 783.99, 0.12], [0.26, 1046.5, 0.11]]) {
+            tone('sine', f, f, 0.5, g, d2);
+            tone('triangle', f * 1.5, f * 1.5, 0.3, g * 0.3, d2);
+          }
+          this.noise(t, 0.4, 3000, 0.8, 0.1 * vol, 'bandpass', this.sfxBus, 6000);
+          break;
+        case 'fireball':
+          this.noise(t, 0.34, 900, 1.1, 0.42 * vol, 'bandpass', this.sfxBus, 260);
+          tone('sawtooth', 320, 90, 0.3, 0.16);
+          tone('sine', 190, 70, 0.26, 0.34);
+          break;
+        case 'blocked':
+          tone('sine', 1320, 1100, 0.1, 0.1);
+          tone('sine', 1760, 1500, 0.08, 0.07);
+          this.noise(t, 0.05, 3800, 1.2, 0.14 * vol, 'bandpass');
+          break;
         default:
           break;
       }

@@ -84,6 +84,13 @@
           ctx.fill();
           ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = Math.max(0.7, size * 0.16);
           ctx.beginPath(); ctx.moveTo(-size * 1.4, 0); ctx.lineTo(size * 1.5, 0); ctx.stroke();
+        } else if (p.kind === 'note') {
+          // 琵琶琴音：八分音符
+          ctx.fillStyle = p.color; ctx.strokeStyle = p.color;
+          ctx.lineWidth = Math.max(1.2, size * 0.22); ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.ellipse(-size * 0.35, size * 0.55, size * 0.5, size * 0.38, -0.4, 0, TAU); ctx.fill();
+          ctx.beginPath(); ctx.moveTo(size * 0.1, size * 0.45); ctx.lineTo(size * 0.1, -size * 0.75); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(size * 0.1, -size * 0.75); ctx.quadraticCurveTo(size * 0.95, -size * 0.55, size * 0.72, -size * 0.05); ctx.stroke();
         } else if (p.kind === 'streak') {
           ctx.strokeStyle = p.color; ctx.lineWidth = size; ctx.lineCap = 'round';
           const lx = -p.vx * 0.035, ly = -p.vy * 0.035;
@@ -504,6 +511,47 @@
     ctx.restore();
   }
 
+  /* ---------------- 小美火球 ---------------- */
+  function drawFireball(ctx, h, t) {
+    const sx = MW.ARENA.cx + h.x, sy = MW.ARENA.cy + h.y;
+    ctx.save();
+    // 地面投影
+    ctx.save(); ctx.globalAlpha = 0.3; ctx.fillStyle = '#20080a';
+    ctx.beginPath(); ctx.ellipse(sx, sy + 4, 20, 7, 0, 0, TAU); ctx.fill(); ctx.restore();
+    ctx.translate(sx, sy);
+    ctx.rotate(h.dir);
+    ctx.globalCompositeOperation = 'lighter';
+    // 外焰光晕
+    const halo = ctx.createRadialGradient(0, 0, 2, 0, 0, 46);
+    halo.addColorStop(0, 'rgba(255,180,90,0.75)'); halo.addColorStop(0.45, 'rgba(255,110,60,0.34)'); halo.addColorStop(1, 'rgba(255,70,40,0)');
+    ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(0, 0, 46, 0, TAU); ctx.fill();
+    // 尾焰
+    const fl = Math.sin(t * 30) * 3;
+    const tail = ctx.createLinearGradient(-52, 0, 6, 0);
+    tail.addColorStop(0, 'rgba(255,60,40,0)'); tail.addColorStop(0.55, 'rgba(255,110,55,0.6)'); tail.addColorStop(1, 'rgba(255,210,130,0.9)');
+    ctx.fillStyle = tail;
+    ctx.beginPath();
+    ctx.moveTo(8, 0);
+    ctx.quadraticCurveTo(-10, -17, -48 - fl, -8);
+    ctx.quadraticCurveTo(-26, 0, -48 - fl, 8);
+    ctx.quadraticCurveTo(-10, 17, 8, 0);
+    ctx.closePath(); ctx.fill();
+    // 火球本体
+    const core = ctx.createRadialGradient(2, 0, 1, 2, 0, 20);
+    core.addColorStop(0, 'rgba(255,255,235,1)'); core.addColorStop(0.4, 'rgba(255,220,130,0.95)'); core.addColorStop(0.8, 'rgba(255,120,60,0.8)'); core.addColorStop(1, 'rgba(255,70,40,0)');
+    ctx.fillStyle = core; ctx.beginPath(); ctx.arc(2, 0, 20, 0, TAU); ctx.fill();
+    // 内焰
+    ctx.strokeStyle = 'rgba(255,250,220,0.9)'; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-4, 0); ctx.quadraticCurveTo(4, -6, 12, 0); ctx.quadraticCurveTo(4, 6, -4, 0); ctx.stroke();
+    // 飞溅火星
+    ctx.strokeStyle = 'rgba(255,160,90,0.6)'; ctx.lineWidth = 1.4;
+    for (const off of [-10, 8]) {
+      ctx.beginPath(); ctx.moveTo(-16, off * 0.6);
+      ctx.quadraticCurveTo(-34, off + Math.sin(t * 26 + off) * 5, -52 - Math.abs(off), off * 0.5 + Math.cos(t * 20 + off) * 6); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   MW.Particles = Particles; MW.Trail = Trail; MW.FloatTexts = FloatTexts; MW.Ambient = Ambient;
-  MW.fx = { drawGroundHazards, drawProjectile, drawArcTelegraph, drawCircleTelegraph, drawLineTelegraph, drawFanTelegraph };
+  MW.fx = { drawGroundHazards, drawProjectile, drawFireball, drawArcTelegraph, drawCircleTelegraph, drawLineTelegraph, drawFanTelegraph };
 })();
