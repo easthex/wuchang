@@ -600,6 +600,8 @@
       this.bgCanvas.width = W; this.bgCanvas.height = H;
       this.buildBackground();
       this.bindUI();
+      this.touchMode = !!MW.IS_TOUCH;
+      if (this.touchMode && MW.setupTouchControls) MW.setupTouchControls(this);
       this.last = 0;
       this.loop = this.loop.bind(this);
       requestAnimationFrame(this.loop);
@@ -644,6 +646,7 @@
     }
 
     startGame() {
+      this.input.clearVirtual();
       this.audio.resume();
       this.audio.duck(false);
       this.audio.playMusic('fight');
@@ -672,7 +675,9 @@
 
     returnToTitle() {
       this.mode = 'title';
-      this.hideOverlay('result'); this.hideOverlay('pause'); this.hideOverlay('intro');      this.showOverlay('title');
+      this.hideOverlay('result'); this.hideOverlay('pause'); this.hideOverlay('intro');
+      this.showOverlay('title');
+      this.input.clearVirtual();
       this.audio.duck(false);
       this.audio.playMusic('title');
       this.titleT = 0;
@@ -689,6 +694,7 @@
       }
       if (this.mode !== 'playing' || this.introActive) return;
       this.mode = 'paused'; this.showOverlay('pause'); this.audio.duck(true);
+      this.input.clearVirtual();
     }
 
     showResult(win) {
@@ -2086,33 +2092,35 @@
         }
       }
 
-      /* ---------- 底部按键提示 ---------- */
-      const items = [['WASD', '移动'], ['J', '五连斩'], ['K', '重击 / 处决'], ['L', '打剑式'], ['U', '闪身斩 · 2羽'], ['I', '闪避'], ['O', '饮血'], ['Esc', '暂停']];
-      const hy = 704;
-      ctx.font = `700 11.5px ${sans}`;
-      let total = 0; const metrics = [];
-      for (const [k, label] of items) {
-        const kw = Math.max(22, ctx.measureText(k).width + 13);
-        ctx.font = `500 12px ${sans}`;
-        const lw = ctx.measureText(label).width;
-        metrics.push({ k, label, kw, lw, w: kw + 5 + lw });
-        total += kw + 5 + lw;
+      /* ---------- 底部按键提示（触屏模式由虚拟按键代替，不绘制） ---------- */
+      if (!this.touchMode) {
+        const items = [['WASD', '移动'], ['J', '五连斩'], ['K', '重击 / 处决'], ['L', '打剑式'], ['U', '闪身斩 · 2羽'], ['I', '闪避'], ['O', '饮血'], ['Esc', '暂停']];
+        const hy = 704;
         ctx.font = `700 11.5px ${sans}`;
-      }
-      const gap = 15; total += gap * (items.length - 1);
-      let x = (W - total) / 2;
-      const hg = ctx.createLinearGradient(0, 684, 0, 720);
-      hg.addColorStop(0, 'rgba(5,5,10,0)'); hg.addColorStop(0.45, 'rgba(5,5,10,0.72)'); hg.addColorStop(1, 'rgba(5,5,10,0.92)');
-      ctx.fillStyle = hg; ctx.fillRect(0, 684, W, 36);
-      for (const m of metrics) {
-        roundRect(ctx, x, hy - 10, m.kw, 20, 5);
-        ctx.fillStyle = 'rgba(24,20,28,0.9)'; ctx.fill();
-        ctx.strokeStyle = 'rgba(216,170,88,0.6)'; ctx.lineWidth = 1.2; ctx.stroke();
-        ctx.textAlign = 'center'; ctx.font = `700 11.5px ${sans}`; ctx.fillStyle = '#ffe3b0';
-        ctx.fillText(m.k, x + m.kw / 2, hy + 0.5);
-        ctx.textAlign = 'left'; ctx.font = `500 12px ${sans}`; ctx.fillStyle = 'rgba(240,226,206,0.9)';
-        ctx.fillText(m.label, x + m.kw + 5, hy + 0.5);
-        x += m.w + gap;
+        let total = 0; const metrics = [];
+        for (const [k, label] of items) {
+          const kw = Math.max(22, ctx.measureText(k).width + 13);
+          ctx.font = `500 12px ${sans}`;
+          const lw = ctx.measureText(label).width;
+          metrics.push({ k, label, kw, lw, w: kw + 5 + lw });
+          total += kw + 5 + lw;
+          ctx.font = `700 11.5px ${sans}`;
+        }
+        const gap = 15; total += gap * (items.length - 1);
+        let x = (W - total) / 2;
+        const hg = ctx.createLinearGradient(0, 684, 0, 720);
+        hg.addColorStop(0, 'rgba(5,5,10,0)'); hg.addColorStop(0.45, 'rgba(5,5,10,0.72)'); hg.addColorStop(1, 'rgba(5,5,10,0.92)');
+        ctx.fillStyle = hg; ctx.fillRect(0, 684, W, 36);
+        for (const m of metrics) {
+          roundRect(ctx, x, hy - 10, m.kw, 20, 5);
+          ctx.fillStyle = 'rgba(24,20,28,0.9)'; ctx.fill();
+          ctx.strokeStyle = 'rgba(216,170,88,0.6)'; ctx.lineWidth = 1.2; ctx.stroke();
+          ctx.textAlign = 'center'; ctx.font = `700 11.5px ${sans}`; ctx.fillStyle = '#ffe3b0';
+          ctx.fillText(m.k, x + m.kw / 2, hy + 0.5);
+          ctx.textAlign = 'left'; ctx.font = `500 12px ${sans}`; ctx.fillStyle = 'rgba(240,226,206,0.9)';
+          ctx.fillText(m.label, x + m.kw + 5, hy + 0.5);
+          x += m.w + gap;
+        }
       }
       ctx.restore();
     }

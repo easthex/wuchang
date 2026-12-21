@@ -144,6 +144,9 @@
       this.down = new Set();
       this.pressed = new Set();
       this.released = new Set();
+      // 虚拟摇杆 / 虚拟按键状态
+      this.virtual = new Set();
+      this.vAxis = { x: 0, y: 0 };
       window.addEventListener('keydown', (e) => {
         if (GAME_KEYS.has(e.code)) e.preventDefault();
         if (e.repeat) return;
@@ -159,7 +162,7 @@
         this.down.clear();
       });
     }
-    isDown(code) { return this.down.has(code); }
+    isDown(code) { return this.down.has(code) || this.virtual.has(code); }
     wasPressed(code) { return this.pressed.has(code); }
     wasReleased(code) { return this.released.has(code); }
     consume(code) {
@@ -167,13 +170,20 @@
       return false;
     }
     endFrame() { this.pressed.clear(); this.released.clear(); }
+    /* ---------------- 虚拟输入（触屏） ---------------- */
+    pressVirtual(code) { this.virtual.add(code); this.pressed.add(code); }
+    releaseVirtual(code) { this.virtual.delete(code); this.released.add(code); }
+    setVirtualAxis(x, y) { this.vAxis.x = x || 0; this.vAxis.y = y || 0; }
+    clearVirtual() { this.virtual.clear(); this.vAxis.x = 0; this.vAxis.y = 0; }
     moveVector() {
       let x = 0, y = 0;
       if (this.isDown('KeyA') || this.isDown('ArrowLeft')) x -= 1;
       if (this.isDown('KeyD') || this.isDown('ArrowRight')) x += 1;
       if (this.isDown('KeyW') || this.isDown('ArrowUp')) y -= 1;
       if (this.isDown('KeyS') || this.isDown('ArrowDown')) y += 1;
-      if (x && y) { x *= Math.SQRT1_2; y *= Math.SQRT1_2; }
+      x += this.vAxis.x; y += this.vAxis.y;
+      const l = Math.hypot(x, y);
+      if (l > 1) { x /= l; y /= l; }
       return { x, y };
     }
   }
@@ -188,4 +198,25 @@
   MW.worldToScreen = worldToScreen; MW.hitArc = hitArc; MW.hitCircle = hitCircle;
   MW.hitCapsule = hitCapsule; MW.formatTime = formatTime; MW.Input = Input;
   MW.QUERY = QUERY; MW.queryNum = queryNum;
+
+  /* ---------------- 触屏设备检测 ----------------
+   * 默认根据 UA / 指针类型自动判定；可用 URL 参数强制覆盖：
+   *   ?touch=1  强制启用虚拟摇杆与按键（桌面调试用）
+   *   ?touch=0  强制关闭
+   */
+  const IS_TOUCH = (() => {
+    try {
+      if (QUERY.has('touch')) {
+        const v = (QUERY.get('touch') || '').toLowerCase();
+        if (v === '1' || v === 'true' || v === 'on' || v === 'yes' || v === '') return true;
+        if (v === '0' || v === 'false' || v === 'off' || v === 'no') return false;
+      }
+      const ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+      if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|HarmonyOS|Windows Phone/i.test(ua)) return true;
+      const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+      const touch = ('ontouchstart' in window) || ((typeof navigator !== 'undefined' && navigator.maxTouchPoints) || 0) > 0;
+      return coarse && touch;
+    } catch (e) { return false; }
+  })();
+  MW.IS_TOUCH = IS_TOUCH;
 })();

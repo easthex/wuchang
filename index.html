@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <meta name="theme-color" content="#0b0a12">
   <title>明末：渊虚之羽 — 无常 VS 红岚</title>
   <link rel="stylesheet" href="css/style.css">
@@ -107,6 +107,23 @@
       </div>
 
       <button id="muteBtn" class="mute-btn" type="button" title="切换声音 (M)">声音：开</button>
+      <button id="pauseBtn" class="sys-btn hidden" type="button" title="暂停">暂停</button>
+
+      <!-- 移动端虚拟摇杆与按键（仅触屏设备显示） -->
+      <div id="touchControls" aria-hidden="true">
+        <div id="joyZone" class="joy-zone">
+          <div id="joyBase" class="joy-base"><div id="joyKnob" class="joy-knob"></div></div>
+        </div>
+        <div id="touchButtons" class="touch-buttons">
+          <button class="tbtn" data-key="KeyU" type="button"><b>U</b><span>闪身斩</span></button>
+          <button class="tbtn" data-key="KeyI" type="button"><b>I</b><span>闪避</span></button>
+          <button class="tbtn" data-key="KeyO" type="button"><b>O</b><span>饮血</span></button>
+          <button class="tbtn" data-key="KeyJ" type="button"><b>J</b><span>五连斩</span></button>
+          <button class="tbtn" data-key="KeyK" type="button"><b>K</b><span>重击 / 处决</span></button>
+          <button class="tbtn" data-key="KeyL" type="button"><b>L</b><span>打剑式</span></button>
+        </div>
+      </div>
+
       <div id="fatal" class="hidden"></div>
     </div>
   </div>
@@ -117,6 +134,7 @@
   <script src="js/effects.js"></script>
   <script src="js/boss.js"></script>
   <script src="js/summons.js"></script>
+  <script src="js/touch.js"></script>
   <script src="js/game.js"></script>
 </body>
 </html>
