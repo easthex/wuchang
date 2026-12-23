@@ -4,8 +4,18 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <meta name="theme-color" content="#0b0a12">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
   <title>明末：渊虚之羽 — 无常 VS 红岚</title>
-  <link rel="stylesheet" href="css/style.css">
+  <link id="styleLink" rel="stylesheet" href="css/style.css">
+  <script>
+    // 样式表缓存破坏：每次加载用时间戳版本号，GitHub Pages 更新后无需手动清缓存
+    (function () {
+      var l = document.getElementById('styleLink');
+      if (l) l.href = 'css/style.css?v=' + Date.now();
+    })();
+  </script>
 </head>
 <body>
   <div id="app">
@@ -135,13 +145,23 @@
     </div>
   </div>
 
-  <script src="js/utils.js"></script>
-  <script src="js/audio.js"></script>
-  <script src="js/characters.js"></script>
-  <script src="js/effects.js"></script>
-  <script src="js/boss.js"></script>
-  <script src="js/summons.js"></script>
-  <script src="js/touch.js"></script>
-  <script src="js/game.js"></script>
+  <script>
+    // 脚本缓存破坏：每次加载用时间戳版本号，GitHub Pages 更新后无需手动清缓存
+    (function () {
+      var v = Date.now();
+      var files = ['js/utils.js', 'js/audio.js', 'js/characters.js', 'js/effects.js', 'js/boss.js', 'js/summons.js', 'js/touch.js', 'js/game.js'];
+      var i = 0;
+      function loadNext() {
+        if (i >= files.length) return;
+        var s = document.createElement('script');
+        s.src = files[i++] + '?v=' + v;
+        s.async = false;
+        s.onload = loadNext;
+        s.onerror = loadNext;
+        document.body.appendChild(s);
+      }
+      loadNext();
+    })();
+  </script>
 </body>
 </html>

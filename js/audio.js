@@ -860,9 +860,10 @@
     }
 
     // 可选：预加载结算音乐 assets/victory.mp3、assets/failure.mp3（不存在则保持静音）
-    tryEndMusic() {
+    tryEndMusic(v) {
+      const q = v ? ('?v=' + v) : '';
       const load = (mode, url) => new Promise((resolve) => {
-        const a = new Audio(url);
+        const a = new Audio(url + q);
         a.loop = true;
         a.preload = 'auto';
         a.volume = 0.6;

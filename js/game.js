@@ -2441,13 +2441,15 @@
       // 可选：放入 assets/honglan.mp3 或 assets/honglan.ogg 即可替换外部配乐
       // 标题界面循环播放 1 ~ 27s，战斗（含二阶段）循环播放 27s ~ 结尾
       // 音乐在玩家点击「点击屏幕任意位置继续」后才开始播放
-      g.audio.tryExternal('assets/honglan.mp3').then((ok) => ok ? true : g.audio.tryExternal('assets/honglan.ogg')).then((ok) => {
+      // 音频 URL 加时间戳版本号，避免更换音频后浏览器仍读旧缓存
+      const assetV = Date.now();
+      g.audio.tryExternal('assets/honglan.mp3?v=' + assetV).then((ok) => ok ? true : g.audio.tryExternal('assets/honglan.ogg?v=' + assetV)).then((ok) => {
         if (!ok || g.audioGateOpen) return;
         if (g.audio.mode === 'title' && g.mode === 'title') g.audio.playMusic('title');
         else if (['fight', 'phase2'].includes(g.audio.mode) && g.mode === 'playing') g.audio.playMusic(g.audio.mode);
       }).catch(() => {});
       // 可选结算音乐：assets/victory.mp3（胜利）/ assets/failure.mp3（失败），缺失则静音
-      g.audio.tryEndMusic();
+      g.audio.tryEndMusic(assetV);
     } catch (e) {
       console.error(e);
       const el = document.getElementById('fatal');

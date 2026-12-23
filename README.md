@@ -22,6 +22,14 @@ python -m http.server 8080
 
 然后访问对应地址。
 
+### 更新与缓存（GitHub Pages）
+
+项目已做缓存破坏，推送到 GitHub Pages 后**不需要手动清浏览器缓存**：
+
+- `index.html` 用内联加载器按**时间戳版本号**动态加载所有 `js/*.js` 与 `css/style.css`（如 `js/game.js?v=1734...`），每次打开页面都会拿到最新文件；
+- 音频（`assets/honglan.mp3`、`assets/victory.mp3`、`assets/failure.mp3`）同样带 `?v=时间戳`；
+- `index.html` 本身仍受 GitHub Pages 默认 `max-age=600`（10 分钟）影响：若本次改动包含 HTML 结构变化（新增元素等），最多等 10 分钟或强制刷新（Ctrl+F5 / Cmd+Shift+R）即可。
+
 ## 操作
 
 | 按键 | 动作 | 说明 |
