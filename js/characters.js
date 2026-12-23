@@ -311,6 +311,17 @@
     let pose;
     const st = b.state || 'idle';
     const anim = b.anim || { id: 'none', t: 0, dur: 1 };
+    if (b.cutsceneShout) {
+      // 暴走演出：仰头大叫「找死」
+      const cs = Math.sin(t * 28) * 1.6;
+      return bP({
+        crouch: -3, lean: -3,
+        hr: [16, 4, 8 + cs], hl: [-15, 3, 6 - cs],
+        blade: [0.2, 0.35, 0.9],
+        hair: 7 + cs * 2, cape: 10,
+        glow: 0.9, aura: 1,
+      });
+    }
     if (st === 'walk') {
       const ph = b.walkPhase || 0;
       const s = Math.sin(ph), c = Math.cos(ph);
@@ -405,6 +416,21 @@
           pose.bodySpin = 0;
           pose.crouch += Math.sin(at * 7) * 0.4;
         }
+      } else if (id === 'gale') {
+        // 暴走新招「赤羽旋风」：展翅扇动
+        const dur = anim.dur || 2.0;
+        const flap = Math.sin(at * 12);
+        pose = mixPose(B_READY, B_RAIN_UP, easeOutCubic(clamp(at / 0.25, 0, 1)));
+        pose.crouch = (pose.crouch || 0) + 4 + flap * 1.6;
+        pose.lean = (pose.lean || 0) - 2;
+        pose.hr = [18, -4 + flap * 3, 8];
+        pose.hl = [-16, 2 - flap * 3, 6];
+        pose.hair = 6 + Math.sin(t * 9) * 3;
+        pose.cape = 10 + Math.sin(t * 7) * 4;
+        pose.glow = 0.7 + 0.3 * Math.sin(t * 12);
+        if (at > dur - 0.35) {
+          pose = mixPose(pose, B_READY, smooth(clamp((at - (dur - 0.35)) / 0.35, 0, 1)) * 0.7);
+        }
       } else if (id === 'backstep') {
         const slashT = anim.slashT || 0.32;
         if (at < 0.22) pose = mixPose(B_READY, B_BACK_LEAP, easeOutCubic(at / 0.22));
@@ -459,9 +485,10 @@
     }
     const wind = Math.sin(t * 1.9 + (b.seed || 1.4)) * 2.4 + Math.sin(t * 3.3) * 1.0;
     if (pose.hair === 0 || pose.hair === undefined) pose.hair = wind;
-    else if (!['combo', 'thrust', 'leap', 'waves', 'rain', 'illusion', 'bloodMoon', 'backstep', 'stagger', 'kneel', 'phaseTransition', 'dead'].includes(st === 'attack' ? anim.id : '__')) pose.hair += wind * 0.4;
+    else if (!['combo', 'thrust', 'leap', 'waves', 'rain', 'illusion', 'bloodMoon', 'gale', 'backstep', 'stagger', 'kneel', 'phaseTransition', 'dead'].includes(st === 'attack' ? anim.id : '__')) pose.hair += wind * 0.4;
     if (!pose.cape) pose.cape = Math.sin(t * 1.6 + 0.8) * 1.8;
     if (b.phase === 2) { pose.glow = Math.max(pose.glow || 0, 0.25 + 0.15 * Math.sin(t * 4)); pose.aura = 1; }
+    if (b.berserk) { pose.glow = Math.max(pose.glow || 0, 0.7 + 0.2 * Math.sin(t * 6)); pose.aura = 1; }
     return pose;
   }
 
@@ -1357,6 +1384,45 @@
     return { bx: base[0], by: base[1], tx: tip[0], ty: tip[1], hx, hy, ang };
   }
 
+  /* ---------------- 红岚血色羽翼（二阶段长出，暴走时更盛） ---------------- */
+  function drawBerserkWings(ctx, P, pose, sc, t, shH, strong) {
+    const flap = Math.sin(t * (strong ? 5.6 : 4.0));
+    const lift = (strong ? 20 : 14) + flap * (strong ? 13 : 9);
+    const span = strong ? 1 : 0.84;
+    for (const s of [-1, 1]) {
+      const root = P(s * 9, -1, shH + 3);
+      const top = P(s * 46 * span, -2, shH + 24 + lift * 0.55);
+      const tip = P(s * 88 * span, -2, shH + 36 + lift);
+      const f1 = P(s * 68 * span, 2, shH - 4 + lift * 0.5);
+      const f2 = P(s * 52 * span, 3, shH - 18 + lift * 0.15);
+      const f3 = P(s * 34 * span, 3, shH - 25);
+      const low = P(s * 26, 2, shH - 14);
+      ctx.save();
+      const g = ctx.createLinearGradient(root[0], root[1], tip[0], tip[1]);
+      g.addColorStop(0, 'rgba(92,14,20,0.97)');
+      g.addColorStop(0.5, 'rgba(170,32,32,0.95)');
+      g.addColorStop(1, 'rgba(255,116,88,0.92)');
+      ctx.fillStyle = g; ctx.strokeStyle = '#180a0e'; ctx.lineWidth = 2.4; ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(root[0], root[1]);
+      ctx.quadraticCurveTo(top[0], top[1], tip[0], tip[1]);
+      ctx.quadraticCurveTo((tip[0] + f1[0]) / 2 + s * 6 * sc, (tip[1] + f1[1]) / 2 - 4 * sc, f1[0], f1[1]);
+      ctx.quadraticCurveTo(f2[0], f2[1], f3[0], f3[1]);
+      ctx.quadraticCurveTo(low[0], low[1], root[0], root[1]);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      // 羽骨高光
+      ctx.strokeStyle = 'rgba(255,214,180,0.6)'; ctx.lineWidth = 1.5 * sc; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(root[0], root[1]); ctx.quadraticCurveTo(top[0], top[1], tip[0], tip[1]); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(root[0], root[1]); ctx.quadraticCurveTo((top[0] + f1[0]) / 2, (top[1] + f1[1]) / 2, f1[0], f1[1]); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(root[0], root[1]); ctx.quadraticCurveTo(low[0], low[1], f3[0], f3[1]); ctx.stroke();
+      // 翼尖羽缘
+      ctx.strokeStyle = 'rgba(30,8,12,0.65)'; ctx.lineWidth = 1.4 * sc;
+      ctx.beginPath(); ctx.moveTo(tip[0], tip[1]); ctx.lineTo(f1[0], f1[1]); ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   /* ============================================================
    * 总绘制：无常 / 红岚
    * ============================================================ */
@@ -1388,7 +1454,10 @@
 
     // ---- 1. 披风 / 后摆（最底层） ----
     if (isW) drawCapeW(ctx, P, pose, sc, t, hipH);
-    else drawCapeB(ctx, P, pose, sc, t, shH);
+    else {
+      if (opts.berserk || opts.wings) drawBerserkWings(ctx, P, pose, sc, t, shH, !!opts.berserk);
+      drawCapeB(ctx, P, pose, sc, t, shH);
+    }
 
     // ---- 2. 马尾（正面时在身后） ----
     if (mode === 'front') drawPonytail(ctx, cfg, P, pose, t, topP);
@@ -1624,8 +1693,16 @@
     else { drawPauldron(ctx, shR, outR, cfg, isW); drawPauldron(ctx, shL, outL, cfg, isW); }
 
     // ---- 9. 头 ----
+    const hs = pose.headScale || 1;
+    if (hs !== 1) {
+      ctx.save();
+      ctx.translate(head[0], head[1]);
+      ctx.scale(hs, hs);
+      ctx.translate(-head[0], -head[1]);
+    }
     drawHead(ctx, cfg, P, pose, t, fx, fy, head, neck, topP, mode);
     drawCrown(ctx, cfg, P, pose, topP);
+    if (hs !== 1) ctx.restore();
 
     // ---- 10. 武器 + 握持手 ----
     const wp = drawWeapon(ctx, cfg, handR, pose, t, ang, fy, opts.phase || 1);
@@ -1643,8 +1720,8 @@
   function drawWuchang(ctx, ox, oy, facing, pose, t) {
     return drawHumanoid(ctx, W_CFG, pose, facing, ox, oy, t, {});
   }
-  function drawHongLan(ctx, ox, oy, facing, pose, t, phase) {
-    return drawHumanoid(ctx, B_CFG, pose, facing, ox, oy, t, { phase });
+  function drawHongLan(ctx, ox, oy, facing, pose, t, phase, berserk) {
+    return drawHumanoid(ctx, B_CFG, pose, facing, ox, oy, t, { phase, berserk, wings: berserk || phase === 2 });
   }
 
   MW.characters = {

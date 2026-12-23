@@ -12,10 +12,17 @@
     <div id="stage">
       <canvas id="game" width="1280" height="720" aria-label="无常对红岚 Boss 战"></canvas>
 
+      <!-- 点击任意位置继续（解除浏览器自动播放限制并开启音乐） -->
+      <div id="audioGate" class="overlay show">
+        <div class="audio-gate-inner">
+          <div class="audio-gate-main">点击屏幕任意位置继续</div>
+        </div>
+      </div>
+
       <!-- 标题画面 -->
       <div id="titleScreen" class="overlay show">
         <div class="title-left">
-          <div class="eyebrow"><span class="eyebrow-line"></span>明末 · 云顶城 · 血月夜</div>
+          <div class="eyebrow"><span class="eyebrow-line"></span>明末 · 佛源镇 · 唐王行宫</div>
           <div class="title-row">
             <div class="title-seal">渊<br>虚</div>
             <div>
@@ -26,12 +33,12 @@
           <div class="versus">
             <div class="fighter">
               <b>无常</b>
-              <span>齐云初雪 · 执刀者</span>
+              <span>齐云初雪</span>
             </div>
             <div class="vs">VS</div>
             <div class="fighter boss">
               <b>红岚</b>
-              <span>血羽剑主 · 羽化之刃</span>
+              <span>赤羽之刃</span>
             </div>
           </div>
           <p class="tagline">五连斩回羽，重击破背，打剑式弹反，闪身斩穿魂。<br>在血月沉落之前，让红岚的剑为你而停。</p>
@@ -48,21 +55,21 @@
           </div>
 
           <div class="start-row">
-            <button id="startBtn" class="btn primary" type="button">踏 入 血 月</button>
+            <button id="startBtn" class="btn primary" type="button">开 始 挑 战</button>
             <span class="hint">按 <kbd>Enter</kbd> / <kbd>空格</kbd> 开始</span>
           </div>
           <div class="footnote">斜 45° 俯视 Boss 战 · 程序化国风配乐 · 建议开启声音（<kbd>M</kbd> 静音）</div>
         </div>
-        <div class="title-vertical">血月照云顶 · 双刃问生死</div>
+        <div class="title-vertical">动我可以 · 别碰瑜夏</div>
       </div>
 
       <!-- 开场字幕 -->
       <div id="introCard" class="overlay hidden">
         <div class="intro-inner">
-          <div class="intro-kicker">— 血 月 夜 · 云 顶 城 —</div>
+          <div class="intro-kicker">— 锦 衣 卫 · 指 挥 使 —</div>
           <div class="intro-name">红 岚</div>
           <div class="intro-line"></div>
-          <div class="intro-sub">血 羽 剑 主</div>
+          <div class="intro-sub">东方遥月作品</div>
           <div class="intro-quote">“剑既出鞘，便无归路。”</div>
           <div class="intro-skip">按任意键跳过</div>
         </div>
@@ -99,10 +106,10 @@
           <p id="resultSub"></p>
           <div id="resultStats" class="result-stats"></div>
           <div class="modal-actions">
-            <button id="retryBtn" class="btn primary" type="button">再战红岚</button>
+            <button id="retryBtn" class="btn primary" type="button">再次挑战</button>
             <button id="titleBtn" class="btn ghost" type="button">返回标题</button>
           </div>
-          <div class="hint"><kbd>R</kbd> / <kbd>Enter</kbd> 再战 · <kbd>Esc</kbd> 返回标题</div>
+          <div class="hint"><kbd>R</kbd> / <kbd>Enter</kbd> 再次挑战 · <kbd>Esc</kbd> 返回标题</div>
         </div>
       </div>
 

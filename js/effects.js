@@ -552,6 +552,58 @@
     ctx.restore();
   }
 
+  /* ---------------- 赤羽旋风（暴走跟踪旋风） ---------------- */
+  function drawTornado(ctx, h, t) {
+    const sx = MW.ARENA.cx + h.x, sy = MW.ARENA.cy + h.y;
+    const fade = Math.min(1, h.life / 0.7, h.t / 0.2);
+    const H = 76;
+    ctx.save();
+    // 地面阴影
+    ctx.save(); ctx.globalAlpha = 0.32; ctx.fillStyle = '#1a0608';
+    ctx.beginPath(); ctx.ellipse(sx, sy + 4, h.radius * 1.15, h.radius * 0.42, 0, 0, TAU); ctx.fill(); ctx.restore();
+    // 地面旋转风阵
+    ctx.save(); ctx.translate(sx, sy); ctx.scale(1, 0.42);
+    ctx.globalAlpha *= fade;
+    ctx.strokeStyle = 'rgba(255,90,70,0.6)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(0, 0, h.radius * 1.15, t * 5, t * 5 + 1.5); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, h.radius * 1.15, t * 5 + Math.PI, t * 5 + Math.PI + 1.5); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,200,170,0.45)'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(0, 0, h.radius * 0.7, -t * 7, -t * 7 + 1.1); ctx.stroke();
+    ctx.restore();
+    // 旋风柱
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha *= fade;
+    const g = ctx.createRadialGradient(sx, sy - H * 0.45, 4, sx, sy - H * 0.45, H * 0.95);
+    g.addColorStop(0, 'rgba(255,110,80,0.4)'); g.addColorStop(0.55, 'rgba(200,50,50,0.16)'); g.addColorStop(1, 'rgba(150,20,30,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(sx, sy - H * 0.45, H * 0.95, 0, TAU); ctx.fill();
+    // 螺旋风带（自下而上收窄）
+    for (let i = 0; i < 5; i++) {
+      const k = i / 4;
+      const yy = sy - k * H;
+      const rx = h.radius * (1.18 - k * 0.62);
+      const ry = rx * 0.34;
+      const rot = t * (7 + k * 4) + i * 1.3;
+      ctx.strokeStyle = i % 2 ? 'rgba(255,226,206,0.85)' : 'rgba(255,92,72,0.82)';
+      ctx.lineWidth = 3.4 - k * 1.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.ellipse(sx, yy, rx, ry, 0, rot, rot + Math.PI * 1.25); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(sx, yy, rx * 0.8, ry * 0.8, 0, rot + Math.PI, rot + Math.PI * 1.9); ctx.stroke();
+    }
+    // 中心风眼
+    ctx.strokeStyle = 'rgba(255,255,240,0.85)'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i <= 18; i++) {
+      const k = i / 18;
+      const a = t * 10 + k * 7;
+      const r = h.radius * 0.5 * (1 - k * 0.5);
+      const px = sx + Math.cos(a) * r, py = sy - k * H * 0.95 + Math.sin(a) * r * 0.28;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+    ctx.restore();
+    ctx.restore();
+  }
+
   MW.Particles = Particles; MW.Trail = Trail; MW.FloatTexts = FloatTexts; MW.Ambient = Ambient;
-  MW.fx = { drawGroundHazards, drawProjectile, drawFireball, drawArcTelegraph, drawCircleTelegraph, drawLineTelegraph, drawFanTelegraph };
+  MW.fx = { drawGroundHazards, drawProjectile, drawFireball, drawTornado, drawArcTelegraph, drawCircleTelegraph, drawLineTelegraph, drawFanTelegraph };
 })();

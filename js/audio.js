@@ -9,6 +9,13 @@
   const MW = (window.MW = window.MW || {});
   const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
+  /* 外部音乐分段循环点（秒）：
+   *   标题界面循环 LOOP_START ~ LOOP_SPLIT（默认 1 ~ 27）
+   *   战斗循环 LOOP_SPLIT ~ 结尾（默认 27 ~ 结尾）
+   * 可用 URL 参数覆盖：?loopStart=1&loopSplit=27（别名 musicSplit / titleLoopEnd） */
+  const LOOP_START = MW.queryNum(['loopStart', 'titleLoopStart'], 1, 0, 3600);
+  const LOOP_SPLIT = MW.queryNum(['loopSplit', 'musicSplit', 'titleLoopEnd'], 27, 1, 3600);
+
   // ---- 乐谱（A 羽调式五声音阶：A C D E G） ----
   // [step, 时值(16分音符), midi, 力度]
   const MELODY = [
@@ -39,7 +46,11 @@
       this.timer = null;
       this.volume = 0.85;
       this.ducked = false;
+      this.musicSpeed = 1; // 音乐速度倍率（暴走演出后加速）
+      this.extTimer = null; // 外部音乐分段循环监视器
       this.external = null; // 可选外部音频
+      this.endAudio = {};   // 胜利 / 失败结算音乐（assets/victory.mp3、assets/failure.mp3）
+      this.activeEnd = null; // 当前正在播放的结算音乐模式（'victory' / 'defeat'）
     }
 
     init() {
@@ -104,37 +115,80 @@
         this.master.gain.setTargetAtTime(m ? 0 : this.volume, this.ctx.currentTime, 0.04);
       }
       if (this.external) this.external.muted = m;
+      for (const k in this.endAudio) { const a = this.endAudio[k]; if (a) a.muted = m; }
     }
     toggleMute() { this.setMuted(!this.muted); return this.muted; }
 
     duck(on) {
       this.ducked = on;
       if (this.external) { this.external.volume = this.muted ? 0 : (on ? 0.15 : 0.55); }
+      for (const k in this.endAudio) { const a = this.endAudio[k]; if (a) a.volume = this.muted ? 0 : (on ? 0.15 : 0.55); }
       if (!this.ctx) return;
       const target = on ? 0.11 : 0.42;
       this.musicBus.gain.setTargetAtTime(target, this.ctx.currentTime, 0.08);
     }
 
     /* ---------------- 音乐调度 ---------------- */
+    stopEndAudio() {
+      this.activeEnd = null;
+      for (const k in this.endAudio) {
+        const a = this.endAudio[k];
+        if (a) { try { a.pause(); } catch (e) { /* ignore */ } }
+      }
+    }
+
     playMusic(mode) {
       if (!this.init()) return;
       this.resume();
       this.mode = mode;
-      // 若放置了外部红岚战曲目（assets/honglan.mp3 / .ogg），战斗阶段优先播放外部曲目
-      if (this.external) {
-        if (mode === 'fight' || mode === 'phase2') {
+      this.musicSpeed = 1;
+      this.stopEndAudio();
+      // 胜利 / 失败：播放 assets/victory.mp3 / assets/failure.mp3；没有对应文件则静音
+      if (mode === 'victory' || mode === 'defeat') {
+        if (this.external) { try { this.external.pause(); } catch (e) { /* ignore */ } }
+        this.stopExtWatch();
+        this.playing = false;
+        if (this.timer) { clearInterval(this.timer); this.timer = null; }
+        const ea = this.endAudio[mode];
+        if (ea) {
+          this.activeEnd = mode;
           try {
-            this.external.loop = true;
-            this.external.volume = this.muted ? 0 : (this.ducked ? 0.15 : 0.55);
-            this.external.currentTime = 0;
-            const pr = this.external.play();
-            if (pr && pr.catch) pr.catch(() => { this.external = null; if (this.mode === mode) this.playMusic(mode); });
+            ea.currentTime = 0;
+            ea.loop = true;
+            ea.playbackRate = 1;
+            ea.volume = this.muted ? 0 : (this.ducked ? 0.15 : 0.55);
+            const pr = ea.play();
+            if (pr && pr.catch) pr.catch(() => {});
+          } catch (e) { /* ignore */ }
+        }
+        return;
+      }
+      // 若放置了外部曲目（assets/honglan.mp3 / .ogg）：
+      //   标题界面循环 LOOP_START ~ LOOP_SPLIT；战斗 / 二阶段循环 LOOP_SPLIT ~ 结尾
+      if (this.external) {
+        if (mode === 'title' || mode === 'fight' || mode === 'phase2') {
+          try {
+            const a = this.external;
+            const seg = this.externalSeg();
+            a.loop = false;
+            a.playbackRate = 1;
+            a.volume = this.muted ? 0 : (this.ducked ? 0.15 : 0.55);
+            a.currentTime = seg ? seg.start : 0;
+            const pr = a.play();
+            if (pr && pr.catch) pr.catch((err) => {
+              // 自动播放被浏览器拦截：保留音频对象，等待用户手势后再播
+              if (err && err.name === 'NotAllowedError') return;
+              this.external = null;
+              if (this.mode === mode) this.playMusic(mode);
+            });
           } catch (e) { /* ignore */ }
           this.playing = false;
           if (this.timer) { clearInterval(this.timer); this.timer = null; }
+          this.startExtWatch();
           return;
         } else {
           try { this.external.pause(); } catch (e) { /* ignore */ }
+          this.stopExtWatch();
         }
       }
       this.step = 0;
@@ -148,7 +202,108 @@
     stopMusic() {
       this.playing = false;
       if (this.timer) { clearInterval(this.timer); this.timer = null; }
+      this.stopExtWatch();
+      this.stopEndAudio();
       if (this.external) { try { this.external.pause(); } catch (e) { /* ignore */ } }
+    }
+
+    /* ---------------- 外部音乐分段循环 ---------------- */
+    externalSeg() {
+      const a = this.external;
+      const dur = (a && isFinite(a.duration) && a.duration > 0) ? a.duration : null;
+      if (this.mode === 'title') {
+        const end = dur ? Math.min(LOOP_SPLIT, dur) : LOOP_SPLIT;
+        const start = Math.min(LOOP_START, Math.max(0, end - 0.5));
+        return { start, end };
+      }
+      if (this.mode === 'fight' || this.mode === 'phase2') {
+        let start = LOOP_SPLIT;
+        if (dur && start >= dur - 0.5) start = 0;
+        return { start, end: dur };
+      }
+      return null;
+    }
+
+    startExtWatch() {
+      this.stopExtWatch();
+      this.extTimer = setInterval(() => this.extWatch(), 60);
+    }
+
+    stopExtWatch() {
+      if (this.extTimer) { clearInterval(this.extTimer); this.extTimer = null; }
+    }
+
+    extWatch() {
+      const a = this.external;
+      if (!a || a.paused || a.ended) return;
+      const seg = this.externalSeg();
+      if (!seg) return;
+      if (a.currentTime < seg.start - 0.35) {
+        a.currentTime = seg.start;
+      } else if (seg.end != null && a.currentTime >= seg.end - 0.02) {
+        a.currentTime = seg.start;
+      }
+    }
+
+    onExternalEnded() {
+      const a = this.external;
+      if (!a) return;
+      const seg = this.externalSeg();
+      if (!seg) return;
+      try { a.currentTime = seg.start; } catch (e) { /* ignore */ }
+      const pr = a.play();
+      if (pr && pr.catch) pr.catch(() => {});
+    }
+
+    /* ---------------- 音乐暂停 / 恢复（保留当前进度与速度） ---------------- */
+    pauseMusic() {
+      this.playing = false;
+      if (this.timer) { clearInterval(this.timer); this.timer = null; }
+      this.stopExtWatch();
+      if (this.external) { try { this.external.pause(); } catch (e) { /* ignore */ } }
+      if (this.activeEnd && this.endAudio[this.activeEnd]) { try { this.endAudio[this.activeEnd].pause(); } catch (e) { /* ignore */ } }
+    }
+
+    resumeMusic(speed) {
+      if (speed !== undefined) this.setMusicSpeed(speed);
+      // 结算音乐暂停后恢复
+      if (this.activeEnd && this.endAudio[this.activeEnd]) {
+        try {
+          const a = this.endAudio[this.activeEnd];
+          a.loop = true;
+          a.playbackRate = 1;
+          a.volume = this.muted ? 0 : (this.ducked ? 0.15 : 0.55);
+          const pr = a.play();
+          if (pr && pr.catch) pr.catch(() => {});
+        } catch (e) { /* ignore */ }
+        return;
+      }
+      if (this.external) {
+        try {
+          const a = this.external;
+          const seg = this.externalSeg();
+          if (seg && (a.currentTime < seg.start || (seg.end != null && a.currentTime >= seg.end - 0.05))) a.currentTime = seg.start;
+          a.loop = false;
+          a.playbackRate = this.musicSpeed || 1;
+          a.volume = this.muted ? 0 : (this.ducked ? 0.15 : 0.55);
+          const pr = a.play();
+          if (pr && pr.catch) pr.catch(() => {});
+        } catch (e) { /* ignore */ }
+        this.startExtWatch();
+        return;
+      }
+      if (!this.ctx) return;
+      this.resume();
+      if (this.playing) return;
+      this.nextTime = this.ctx.currentTime + 0.06;
+      this.playing = true;
+      if (this.timer) clearInterval(this.timer);
+      this.timer = setInterval(() => this.scheduler(), 25);
+    }
+
+    setMusicSpeed(speed) {
+      this.musicSpeed = Math.max(0.25, speed || 1);
+      if (this.external) { try { this.external.playbackRate = this.musicSpeed; } catch (e) { /* ignore */ } }
     }
 
     setMode(mode) {
@@ -156,10 +311,12 @@
     }
 
     bpm() {
-      if (this.mode === 'title') return 72;
-      if (this.mode === 'phase2') return 158;
-      if (this.mode === 'victory' || this.mode === 'defeat') return 96;
-      return 148;
+      let base;
+      if (this.mode === 'title') base = 72;
+      else if (this.mode === 'phase2') base = 158;
+      else if (this.mode === 'victory' || this.mode === 'defeat') base = 96;
+      else base = 148;
+      return base * (this.musicSpeed || 1);
     }
 
     scheduler() {
@@ -644,21 +801,76 @@
           tone('sine', 1760, 1500, 0.08, 0.07);
           this.noise(t, 0.05, 3800, 1.2, 0.14 * vol, 'bandpass');
           break;
+        case 'berserkShout':
+          // 红岚大叫「找死」
+          this.gong(t, 0.7);
+          tone('sawtooth', 260, 70, 0.55, 0.3);
+          tone('sawtooth', 520, 140, 0.45, 0.16, 0.04);
+          this.noise(t, 0.6, 900, 0.8, 0.55 * vol, 'bandpass', this.sfxBus, 180);
+          this.noise(t + 0.05, 0.4, 2600, 1.0, 0.3 * vol, 'bandpass', this.sfxBus, 500);
+          tone('sine', 90, 34, 0.9, 0.65);
+          break;
+        case 'berserk':
+          // 红岚暴走：低沉咆哮 + 翅膀扑击 + 弦音爆裂
+          this.gong(t, 0.95);
+          tone('sawtooth', 180, 42, 1.1, 0.28);
+          tone('sawtooth', 90, 30, 1.4, 0.3);
+          tone('triangle', 420, 120, 0.8, 0.14);
+          this.noise(t, 0.9, 600, 0.7, 0.55 * vol, 'bandpass', this.sfxBus, 120);
+          this.noise(t + 0.06, 0.5, 2400, 1.0, 0.3 * vol, 'bandpass', this.sfxBus, 600);
+          tone('sine', 70, 34, 1.5, 0.7);
+          break;
+        case 'wingFlap':
+          this.noise(t, 0.22, 380, 0.9, 0.5 * vol, 'lowpass', this.sfxBus, 140);
+          this.noise(t + 0.16, 0.26, 520, 0.9, 0.42 * vol, 'lowpass', this.sfxBus, 180);
+          tone('sine', 120, 60, 0.18, 0.22);
+          break;
+        case 'tornado':
+          this.noise(t, 0.9, 420, 1.6, 0.34 * vol, 'bandpass', this.sfxBus, 900);
+          tone('sawtooth', 140, 260, 0.6, 0.08);
+          tone('sine', 90, 150, 0.7, 0.12);
+          break;
+        case 'yuxiaDown':
+          tone('sine', 880, 520, 0.35, 0.16);
+          tone('triangle', 1320, 660, 0.5, 0.12, 0.04);
+          this.noise(t, 0.18, 1800, 0.9, 0.3 * vol, 'bandpass', this.sfxBus, 300);
+          tone('sine', 120, 55, 0.22, 0.4);
+          break;
+        case 'summonPop':
+          for (const [d2, f, g] of [[0, 1318.5, 0.12], [0.05, 987.77, 0.1], [0.1, 659.25, 0.09]]) tone('sine', f, f * 0.85, 0.3, g, d2);
+          this.noise(t, 0.22, 3200, 0.8, 0.14 * vol, 'bandpass', this.sfxBus, 5200);
+          break;
         default:
           break;
       }
     }
 
-    // 可选：加载外部红岚战音乐文件替换程序化配乐
+    // 可选：加载外部音乐文件（标题循环 LOOP_START~LOOP_SPLIT，战斗循环 LOOP_SPLIT~结尾）
     tryExternal(url) {
       return new Promise((resolve) => {
         const a = new Audio(url);
-        a.loop = true;
+        a.loop = false;
+        a.preload = 'auto';
         a.volume = 0.6;
+        a.addEventListener('ended', () => this.onExternalEnded());
         a.addEventListener('canplaythrough', () => { this.external = a; resolve(true); }, { once: true });
         a.addEventListener('error', () => resolve(false), { once: true });
         a.load();
       });
+    }
+
+    // 可选：预加载结算音乐 assets/victory.mp3、assets/failure.mp3（不存在则保持静音）
+    tryEndMusic() {
+      const load = (mode, url) => new Promise((resolve) => {
+        const a = new Audio(url);
+        a.loop = true;
+        a.preload = 'auto';
+        a.volume = 0.6;
+        a.addEventListener('canplaythrough', () => { this.endAudio[mode] = a; resolve(true); }, { once: true });
+        a.addEventListener('error', () => resolve(false), { once: true });
+        a.load();
+      });
+      return Promise.all([load('victory', 'assets/victory.mp3'), load('defeat', 'assets/failure.mp3')]);
     }
   }
 

@@ -11,6 +11,13 @@
     dist, angleDiff, turnToward, ellipseClamp,
   } = MW;
 
+  /* ---------------- 红岚暴走可调参数（支持 URL query 覆盖） ----------------
+   * 例：index.html?berserkSpeed=2
+   *   berserkSpeed（别名 berserkAtkSpeed / berserkAspd / aspd）
+   *     暴走状态下攻速倍率（招式动画与判定速度），默认 2（0.5–5）
+   */
+  const BERSERK_ATK_SPEED = MW.queryNum(['berserkSpeed', 'berserkAtkSpeed', 'berserkAspd', 'aspd'], 2.0, 0.5, 5);
+
   function clampArena(x, y, k = 0.97) {
     const nx = x / (ARENA.playRx * k), ny = y / (ARENA.playRy * k);
     const d = Math.hypot(nx, ny);
@@ -519,9 +526,63 @@
         }
       },
     },
+
+    /* ---------- 赤羽旋风（暴走专属：扇翅放出跟踪旋风） ---------- */
+    gale: {
+      id: 'gale', name: '赤羽旋风', phase: 2, berserkOnly: true, cooldown: 7.0,
+      dur() { return 2.0; },
+      weight(b) { return b.berserk ? 2.2 : 0; },
+      start(b, game, md, castId, anim) {
+        md.spawnTimes = [0.42, 0.82, 1.22];
+        md.spawned = md.spawnTimes.map(() => false);
+        b.attackDir = Math.atan2(game.player.y - b.y, game.player.x - b.x);
+        b.facing = b.attackDir;
+        anim.spawnTimes = md.spawnTimes;
+        anim.flap = true;
+        game.audio.sfx('wingFlap', { vol: 0.95 });
+      },
+      update(b, game, dt, anim, md, castId) {
+        const t = anim.t, p = game.player;
+        if (t < 1.5) {
+          const a = Math.atan2(p.y - b.y, p.x - b.x);
+          b.facing = turnToward(b.facing, a, 2.6 * dt);
+          b.attackDir = b.facing;
+        }
+        for (let i = 0; i < md.spawnTimes.length; i++) {
+          if (md.spawned[i] || t < md.spawnTimes[i] - 0.02) continue;
+          md.spawned[i] = true;
+          // 左右交替生成，第 3 个从红岚前方
+          const perp = b.facing + Math.PI / 2;
+          const off = i === 0 ? 52 : i === 1 ? -52 : 0;
+          const fwd = i === 2 ? 42 : -8;
+          const obj = {
+            x: b.x + Math.cos(perp) * off + Math.cos(b.facing) * fwd,
+            y: b.y + Math.sin(perp) * off + Math.sin(b.facing) * fwd,
+          };
+          ellipseClamp(obj, ARENA.playRx, ARENA.playRy);
+          bossHazard(game, castId, {
+            shape: 'tornado', x: obj.x, y: obj.y,
+            dir: Math.atan2(p.y - obj.y, p.x - obj.x),
+            speed: 195, turnRate: 1.25, radius: 27, life: 4.6,
+            delay: 0, activeDur: 999, dmg: 16, knock: 18, parryable: false, moveId: 'gale',
+          });
+          game.audio.sfx('tornado', { vol: 0.85 });
+          const sx = ARENA.cx + obj.x, sy = ARENA.cy + obj.y;
+          for (let k = 0; k < 12; k++) {
+            const a = rand(0, TAU), v = rand(60, 230);
+            game.particles.add({
+              x: sx + rand(-14, 14), y: sy - rand(6, 64), vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.5 - rand(20, 80),
+              drag: 0.05, life: rand(0.3, 0.7), size: rand(1.6, 3.6), sizeEnd: 0,
+              color: chance(0.5) ? '#ff9a6a' : '#ffe0c0', kind: 'streak', additive: true, glow: true, glowSize: 12,
+            });
+          }
+          game.addShake(4);
+        }
+      },
+    },
   };
 
-  const PHASE2_CD = { combo: 1.55, thrust: 2.5, leap: 3.2, waves: 3.0, backstep: 2.2, rain: 7.2, illusion: 6.8, bloodMoon: 9.5 };
+  const PHASE2_CD = { combo: 1.55, thrust: 2.5, leap: 3.2, waves: 3.0, backstep: 2.2, rain: 7.2, illusion: 6.8, bloodMoon: 9.5, gale: 7.0 };
 
   /* ============================================================
    * Boss 类
@@ -538,7 +599,7 @@
       this.anim = { id: 'none', t: 0, dur: 1 };
       this.currentMove = null; this.moveData = {};
       this.think = 0.8; this.lastMove = ''; this.castId = 0;
-      this.cooldowns = { combo: 0.5, thrust: 1.6, leap: 2.2, waves: 2.8, backstep: 0.8, rain: 0, illusion: 0, bloodMoon: 0 };
+      this.cooldowns = { combo: 0.5, thrust: 1.6, leap: 2.2, waves: 2.8, backstep: 0.8, rain: 0, illusion: 0, bloodMoon: 0, gale: 0 };
       this.attackDir = this.facing;
       this.walkPhase = 0; this.moving = false;
       this.targetable = true; this.untargetable = false; this.visible = true;
@@ -547,6 +608,8 @@
       this.seed = 1.37;
       this.bloodMoonUses = 0; this.justTransitioned = false;
       this.kneelLock = 0;
+      this.berserk = false;
+      this.cutsceneShout = false;
       this.dead = false; this.defeated = false;
       this.stats = { moves: 0, parried: 0, postureBreaks: 0 };
       this.p2Triggered = false;
@@ -559,11 +622,13 @@
       this.state = 'intro'; this.stateT = 0; this.stateDur = 2.2;
       this.anim = { id: 'none', t: 0, dur: 1 };
       this.currentMove = null; this.moveData = {}; this.think = 0.5; this.lastMove = '';
-      this.cooldowns = { combo: 0.5, thrust: 1.6, leap: 2.2, waves: 2.8, backstep: 0.8, rain: 0, illusion: 0, bloodMoon: 0 };
+      this.cooldowns = { combo: 0.5, thrust: 1.6, leap: 2.2, waves: 2.8, backstep: 0.8, rain: 0, illusion: 0, bloodMoon: 0, gale: 0 };
       this.attackDir = this.facing; this.walkPhase = 0; this.moving = false;
       this.targetable = true; this.untargetable = false; this.visible = true;
       this.airborne = false; this.jumpZ = 0; this.levitate = 0; this.hitFlash = 0; this.executing = false;
       this.bloodMoonUses = 0; this.justTransitioned = false; this.kneelLock = 0;
+      this.berserk = false;
+      this.cutsceneShout = false;
       this.dead = false; this.defeated = false; this.p2Triggered = false;
       this.stats = { moves: 0, parried: 0, postureBreaks: 0 };
     }
@@ -593,9 +658,9 @@
         case 'kneel':
           if (this.executing) { this.stateT -= dt; break; }
           if (this.stateT >= this.stateDur) {
-            this.posture = 0; this.kneelLock = 5.0;
+            this.posture = 0; this.kneelLock = this.berserk ? 3.2 : 5.0;
             if (this.pendingPhase) this.startPhaseTransition();
-            else { this.state = 'idle'; this.stateT = 0; this.think = 0.3; }
+            else { this.state = 'idle'; this.stateT = 0; this.think = this.berserk ? 0.08 : 0.3; }
           }
           break;
         case 'recover':
@@ -630,18 +695,18 @@
       const d = Math.hypot(dx, dy);
       const ang = Math.atan2(dy, dx);
       this.facing = turnToward(this.facing, ang, 6.8 * dt);
-      const speed = this.phase === 2 ? 190 : 162;
-      if (d > 126) {
-        // 接近时略微绕行，避免直线呆板
-        const strafe = Math.sin(this.game.time * 1.1 + this.seed) * 0.32;
+      const speed = this.berserk ? 272 : (this.phase === 2 ? 190 : 162);
+      if (d > (this.berserk ? 96 : 126)) {
+        // 接近时略微绕行，避免直线呆板；暴走时几乎直线狂追
+        const strafe = Math.sin(this.game.time * 1.1 + this.seed) * (this.berserk ? 0.13 : 0.32);
         const moveAng = ang + strafe * (d > 230 ? 0.8 : 0.35);
         const sp = speed * (d > 340 ? 1.18 : 1);
         this.x += Math.cos(moveAng) * sp * dt;
         this.y += Math.sin(moveAng) * sp * dt * 0.86;
         [this.x, this.y] = clampArena(this.x, this.y, 0.94);
-        this.walkPhase += dt * 8.2;
+        this.walkPhase += dt * (this.berserk ? 10.6 : 8.2);
         this.moving = true;
-      } else if (d < 86) {
+      } else if (d < (this.berserk ? 54 : 86)) {
         // 太近时缓缓后撤保持剑距
         this.x -= Math.cos(ang) * speed * 0.32 * dt;
         this.y -= Math.sin(ang) * speed * 0.32 * dt;
@@ -652,7 +717,7 @@
       if (this.think <= 0) {
         const id = this.pickMove(d, p);
         if (id) this.startMove(id);
-        else this.think = 0.12;
+        else this.think = this.berserk ? 0.08 : 0.12;
       }
       if (d > 430) this.think = Math.min(this.think, 0.12);
     }
@@ -663,13 +728,25 @@
       for (const id in MOVES) {
         const m = MOVES[id];
         if (m.phase === 2 && this.phase < 2) continue;
+        if (m.berserkOnly && !this.berserk) continue;
         if ((this.cooldowns[id] || 0) > 0) continue;
         if (id === 'bloodMoon' && this.bloodMoonUses >= 2 && this.hp > this.maxHp * 0.22) continue;
         let w = m.weight(this, d, p);
         if (w <= 0) continue;
-        if (id === this.lastMove) w *= id === 'combo' ? 0.55 : 0.28;
+        if (id === this.lastMove) w *= id === 'combo' ? (this.berserk ? 0.7 : 0.55) : 0.28;
         if (p.state === 'heal' && (id === 'thrust' || id === 'waves' || id === 'leap')) w *= 1.4;
         if (this.phase === 2 && id === 'rain' && d < 110) w *= 0.4;
+        if (this.berserk) {
+          // 暴走：疯狂贴身近战，偶尔放旋风 / 跃击
+          if (id === 'combo') w *= 1.9;
+          else if (id === 'thrust') w *= 1.5;
+          else if (id === 'backstep') w *= 1.5;
+          else if (id === 'leap') w *= 1.15;
+          else if (id === 'gale') w *= 1.25;
+          else if (id === 'rain' || id === 'illusion') w *= 0.42;
+          else if (id === 'waves') w *= 0.65;
+          if (d > 280 && (id === 'thrust' || id === 'leap')) w *= 1.4;
+        }
         list.push({ id, w });
       }
       if (!list.length) return null;
@@ -701,16 +778,18 @@
     updateAttack(dt) {
       const move = this.currentMove;
       if (!move) { this.state = 'idle'; return; }
-      this.anim.t += dt;
+      const spd = this.berserk ? BERSERK_ATK_SPEED : 1;
+      this.anim.t += dt * spd;
       this.stateT += dt;
-      move.update(this, this.game, dt, this.anim, this.moveData, this.castId);
+      move.update(this, this.game, dt * spd, this.anim, this.moveData, this.castId);
       if (this.anim.t >= this.anim.dur) this.endMove();
     }
 
     endMove() {
       const move = this.currentMove;
       if (move) {
-        const base = this.phase === 2 ? (PHASE2_CD[move.id] || move.cooldown) : move.cooldown;
+        let base = this.phase === 2 ? (PHASE2_CD[move.id] || move.cooldown) : move.cooldown;
+        if (this.berserk) base *= 0.5;
         this.cooldowns[move.id] = base;
       }
       this.untargetable = false; this.visible = true; this.airborne = false; this.jumpZ = 0; this.levitate = 0;
@@ -719,7 +798,7 @@
       if (this.hp <= 0) { this.die(); return; }
       if (this.pendingPhase && !this.phaseDone) { this.startPhaseTransition(); return; }
       this.state = 'idle'; this.stateT = 0;
-      this.think = this.phase === 2 ? rand(0.14, 0.38) : rand(0.28, 0.6);
+      this.think = this.berserk ? rand(0.04, 0.16) : (this.phase === 2 ? rand(0.14, 0.38) : rand(0.28, 0.6));
     }
 
     /* ---------------- 阶段转换 ---------------- */
@@ -744,7 +823,7 @@
         this.p2Triggered = true;
         this.phase = 2; this.phaseDone = true;
         this.justTransitioned = true;
-        this.cooldowns = { combo: 0.5, thrust: 1.4, leap: 2.2, waves: 2.0, backstep: 1.2, rain: 2.8, illusion: 2.8, bloodMoon: 0.12 };
+        this.cooldowns = { combo: 0.5, thrust: 1.4, leap: 2.2, waves: 2.0, backstep: 1.2, rain: 2.8, illusion: 2.8, bloodMoon: 0.12, gale: 3.0 };
         this.think = 0.2;
         this.game.audio.setMode('phase2');
         this.game.onPhase2();
@@ -762,6 +841,22 @@
       if (this.pendingPhase && !this.phaseDone) { this.startPhaseTransition(); return; }
       this.state = 'idle'; this.stateT = 0; this.think = 0.22;
       this.anim = { id: 'none', t: 0, dur: 1 };
+    }
+
+    /* ---------------- 暴走（瑜夏倒地触发） ---------------- */
+    startBerserk() {
+      if (this.berserk || this.state === 'dead' || this.phase !== 2) return false;
+      this.berserk = true;
+      this.cutsceneShout = false;
+      this.clearCastHazards(this.castId);
+      this.currentMove = null; this.moveData = {}; this.anim = { id: 'none', t: 0, dur: 1 };
+      this.state = 'idle'; this.stateT = 0; this.think = 0.12;
+      this.untargetable = false; this.visible = true; this.airborne = false; this.jumpZ = 0; this.levitate = 0; this.executing = false;
+      this.cooldowns = { combo: 0.25, thrust: 0.7, leap: 1.0, waves: 1.4, backstep: 0.35, rain: 4.2, illusion: 4.2, bloodMoon: 4.5, gale: 0.7 };
+      this.kneelLock = Math.max(this.kneelLock, 1.6);
+      this.lastMove = '';
+      if (this.game.onBossBerserk) this.game.onBossBerserk();
+      return true;
     }
 
     /* ---------------- 受击 / 破势 / 跪倒 ---------------- */
@@ -790,7 +885,8 @@
     breakPosture() {
       if (!['idle', 'attack'].includes(this.state)) return;
       this.cancelCurrentAttack(false);
-      this.state = 'stagger'; this.stateT = 0; this.stateDur = this.phase === 2 ? 1.4 : 1.6;
+      this.state = 'stagger'; this.stateT = 0;
+      this.stateDur = (this.phase === 2 ? 1.4 : 1.6) * (this.berserk ? 0.78 : 1);
       this.posture = 0; this.untargetable = false; this.visible = true;
       this.airborne = false; this.jumpZ = 0; this.levitate = 0;
       this.stats.postureBreaks++;
@@ -802,7 +898,8 @@
       const move = this.currentMove;
       this.clearCastHazards(this.castId);
       if (move && setCooldown) {
-        const base = this.phase === 2 ? (PHASE2_CD[move.id] || move.cooldown) : move.cooldown;
+        let base = this.phase === 2 ? (PHASE2_CD[move.id] || move.cooldown) : move.cooldown;
+        if (this.berserk) base *= 0.5;
         this.cooldowns[move.id] = base * 0.9;
       }
       this.currentMove = null; this.moveData = {};
@@ -821,7 +918,8 @@
       }
       if (['attack', 'idle', 'recover'].includes(this.state)) {
         this.cancelCurrentAttack(true);
-        this.state = 'stagger'; this.stateT = 0; this.stateDur = this.phase === 2 ? 1.42 : 1.62;
+        this.state = 'stagger'; this.stateT = 0;
+        this.stateDur = (this.phase === 2 ? 1.42 : 1.62) * (this.berserk ? 0.8 : 1);
         this.posture = 0;
         this.stats.parried++;
         game.audio.sfx('postureBreak');
@@ -832,7 +930,7 @@
     kneel() {
       if (!['idle', 'attack'].includes(this.state) || this.untargetable || this.kneelLock > 0) return false;
       this.cancelCurrentAttack(true);
-      this.state = 'kneel'; this.stateT = 0; this.stateDur = 2.7;
+      this.state = 'kneel'; this.stateT = 0; this.stateDur = this.berserk ? 2.0 : 2.7;
       this.posture = 0; this.executing = false; this.untargetable = false; this.visible = true;
       this.airborne = false; this.jumpZ = 0; this.levitate = 0;
       this.game.onBossKneel();
@@ -841,10 +939,10 @@
 
     afterExecution() {
       this.executing = false;
-      this.kneelLock = 6.5;
+      this.kneelLock = this.berserk ? 4.0 : 6.5;
       if (this.hp <= 0) { this.die(); return; }
       if (this.pendingPhase && !this.phaseDone) { this.startPhaseTransition(); return; }
-      this.state = 'recover'; this.stateT = 0; this.stateDur = 0.9;
+      this.state = 'recover'; this.stateT = 0; this.stateDur = this.berserk ? 0.55 : 0.9;
       this.untargetable = true;
       this.think = 0.3;
     }
@@ -879,4 +977,5 @@
 
   MW.Boss = Boss;
   MW.BOSS_MOVES = MOVES;
+  MW.BERSERK_ATK_SPEED = BERSERK_ATK_SPEED;
 })();

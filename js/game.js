@@ -32,6 +32,16 @@
   const DMG_MULT = MW.queryNum(['dmgMult', 'damageMult', 'dmg', 'dmg_mult'], 1.0, 0.05, 20);
   const HURT_MULT = MW.queryNum(['hurtMult', 'hurt', 'damageTakenMult', 'hurt_mult'], 1.0, 0.05, 20);
 
+  /* ---------------- 红岚暴走演出「找死」（支持 URL query 覆盖） ----------------
+   *   musicSpeed（别名 berserkMusicSpeed / bgmSpeed / berserkBgmSpeed）
+   *     暴走演出结束后音乐加速倍率，默认 1.5（0.5–3）
+   */
+  const BERSERK_CUT_PAUSE = 1.0;      // 瑜夏倒地后的停顿（秒）
+  const BERSERK_CUT_DUR = 1.85;       // 停顿结束后的演出时长（头大 + 找死 + 恢复）
+  const BERSERK_CUT_GROW = 0.22;      // 头变大用时
+  const BERSERK_CUT_HOLD_END = 1.35;  // 相对停顿结束，开始恢复原状的时间点
+  const BERSERK_MUSIC_SPEED = MW.queryNum(['musicSpeed', 'berserkMusicSpeed', 'bgmSpeed', 'berserkBgmSpeed'], 1.5, 0.5, 3);
+
   const SCREEN = (x, y) => [ARENA.cx + x, ARENA.cy + y];
 
   /* ============================================================
@@ -570,6 +580,7 @@
       this.boss = new MW.Boss(this);
       this.player = new Player(this);
       this.summons = new MW.summons.SummonDirector(this);
+      this.cutscene = null;
       this.hazards = [];
       this.ghosts = [];
       this.dodgedCasts = new Set();
@@ -591,6 +602,7 @@
         resultSub: document.getElementById('resultSub'),
         resultStats: document.getElementById('resultStats'),
         muteBtn: document.getElementById('muteBtn'),
+        gate: document.getElementById('audioGate'),
         startBtn: document.getElementById('startBtn'),
         retryBtn: document.getElementById('retryBtn'),
         titleBtn: document.getElementById('titleBtn'),
@@ -599,6 +611,7 @@
       this.bgCanvas = document.createElement('canvas');
       this.bgCanvas.width = W; this.bgCanvas.height = H;
       this.buildBackground();
+      this.audioGateOpen = true;
       this.bindUI();
       this.touchMode = !!MW.IS_TOUCH;
       if (this.touchMode && MW.setupTouchControls) MW.setupTouchControls(this);
@@ -627,6 +640,24 @@
       click(this.ui.titleBtn, () => this.returnToTitle());
       click(this.ui.resumeBtn, () => this.togglePause(false));
       click(this.ui.muteBtn, () => this.toggleMute());
+      // 点击任意位置继续：解除浏览器自动播放限制并开始播放标题音乐
+      const gate = this.ui.gate;
+      const enterGate = (e) => {
+        if (e && e.cancelable) e.preventDefault();
+        this.dismissAudioGate();
+      };
+      if (gate) {
+        gate.addEventListener('pointerdown', enterGate);
+        gate.addEventListener('click', enterGate);
+      }
+    }
+
+    dismissAudioGate() {
+      if (!this.audioGateOpen) return;
+      this.audioGateOpen = false;
+      if (this.ui.gate) { this.ui.gate.classList.add('hidden'); this.ui.gate.classList.remove('show'); }
+      this.audio.resume();
+      if (this.mode === 'title') this.audio.playMusic('title');
     }
     showOverlay(name) {
       const el = this.ui[name];
@@ -663,6 +694,7 @@
       this.trailW.clear(); this.trailB.clear();
       this.player.reset(); this.boss.reset();
       this.summons.reset();
+      this.cutscene = null;
       this.ghosts.length = 0; this.dodgedCasts = new Set();
       this.time = 0; this.fightTime = 0; this.phase2 = false;
       this.slowmo = 0; this.hitstop = 0; this.shakeMag = 0; this.flash = null; this.banner = null; this.moveCallout = null;
@@ -684,9 +716,11 @@
       this.player.invuln = 0;
       this.hitstop = 0; this.slowmo = 0; this.shakeMag = 0;
       this.summons.clearAll();
+      this.cutscene = null; this.boss.cutsceneShout = false;
     }
 
     togglePause(force) {
+      if (this.cutscene) return;
       if (force === false || this.mode === 'paused') {
         if (this.mode !== 'paused') return;
         this.mode = 'playing'; this.hideOverlay('pause'); this.audio.duck(false);
@@ -708,7 +742,7 @@
       if (this.ui.resultTitle) this.ui.resultTitle.textContent = win ? '血月已寂' : '魂归渊虚';
       if (this.ui.resultSub) {
         this.ui.resultSub.textContent = win
-          ? '红岚跪倒于齐云初雪之下，云顶城的血月终于沉落。'
+          ? '红岚跪倒于齐云初雪之下，佛源镇的血月终于沉落。'
           : '红岚的剑快过风雪。稳住呼吸，看准剑势，再战一场。';
       }
       const result = this.ui.result;
@@ -759,7 +793,10 @@
       if (this.mode === 'title') {
         this.titleT += rawDt;
         this.ambient.update(rawDt, 1);
-        if (input.wasPressed('Enter') || input.wasPressed('Space')) { this.audio.resume(); this.startGame(); }
+        if (input.wasPressed('Enter') || input.wasPressed('Space')) {
+          if (this.audioGateOpen) this.dismissAudioGate();
+          else { this.audio.resume(); this.startGame(); }
+        }
         return;
       }
       if (this.mode === 'paused') {
@@ -795,7 +832,7 @@
         }
         return;
       }
-      if (input.wasPressed('Escape') || input.wasPressed('KeyP')) { this.togglePause(true); return; }
+      if (input.wasPressed('Escape') || input.wasPressed('KeyP')) { if (!this.cutscene) { this.togglePause(true); return; } }
 
       if (this.hitstop > 0) {
         this.hitstop -= rawDt;
@@ -806,6 +843,9 @@
       if (this.slowmo > 0) { this.slowmo -= rawDt; dt *= 0.55; }
       this.time += dt;
       if (this.player.state !== 'dead' && this.boss.state !== 'dead') this.fightTime += dt;
+
+      // 红岚暴走演出：所有操作失效，等待叫喊结束
+      if (this.cutscene) { this.updateCutscene(dt, rawDt); return; }
 
       // 更新角色与判定
       this.player.update(dt);
@@ -832,6 +872,85 @@
         this.deathDelay -= rawDt;
         if (this.deathDelay <= 0 && !this.resultShown) this.showResult(false);
       }
+    }
+
+    /* ---------------- 暴走演出：「找死」 ---------------- */
+    updateCutscene(dt, rawDt) {
+      const cs = this.cutscene, p = this.player, b = this.boss;
+      cs.t += dt;
+      // 所有操作失效：强制保持站立并面向红岚
+      p.vx = 0; p.vy = 0; p.moving = false; p.trailActive = false;
+      if (p.state !== 'idle' && p.state !== 'dead') { p.state = 'idle'; p.stateT = 0; }
+      p.faceBoss();
+      // 世界演出继续（瑜夏倒地 / 粒子 / 飘字）
+      this.summons.update(dt);
+      this.updateGhosts(dt);
+      this.particles.update(dt);
+      this.floatTexts.update(dt);
+      this.trailW.update(dt); this.trailB.update(dt);
+      this.ambient.update(dt, 2);
+      this.updateBossHpDelay(rawDt);
+      if (this.moveCallout) { this.moveCallout.t += rawDt; if (this.moveCallout.t >= this.moveCallout.dur) this.moveCallout = null; }
+      if (this.banner) { this.banner.t += rawDt; if (this.banner.t >= this.banner.dur) this.banner = null; }
+      // 大叫「找死」
+      if (cs.t >= cs.shoutAt && !cs.shouted) {
+        cs.shouted = true;
+        this.addShake(18);
+        this.flashScreen('rgba(255,50,35,0.34)', 0.34);
+        this.audio.sfx('berserkShout', { vol: 1 });
+        this.ringBurst(b.x, b.y, 'rgba(255,90,70,0.95)', 3);
+        const sp = SCREEN(b.x, b.y);
+        for (let i = 0; i < 20; i++) {
+          const a = rand(0, TAU), v = rand(80, 380);
+          this.particles.add({
+            x: sp[0] + rand(-14, 14), y: sp[1] - rand(40, 120), vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.6 - rand(20, 120),
+            drag: 0.05, life: rand(0.3, 0.7), size: rand(1.8, 4), sizeEnd: 0,
+            color: choice(['#ff9a6a', '#ffe0c0', '#ff5a3a']), kind: 'streak', additive: true, glow: true, glowSize: 12,
+          });
+        }
+      }
+      if (cs.t >= cs.dur) {
+        this.cutscene = null;
+        b.cutsceneShout = false;
+        b.startBerserk();
+        this.audio.resumeMusic(BERSERK_MUSIC_SPEED);
+      }
+    }
+
+    cutsceneHeadScale() {
+      const cs = this.cutscene;
+      if (!cs) return 1;
+      const t = cs.t - (cs.pause || 0);
+      if (t <= 0) return 1;
+      if (t < cs.growT) return 1 + easeOutCubic(clamp(t / cs.growT, 0, 1));
+      if (t < cs.holdEnd) return 2 + Math.sin(t * 38) * 0.035;
+      return 2 - easeInOut(clamp((t - cs.holdEnd) / Math.max(0.01, cs.dur - cs.holdEnd), 0, 1));
+    }
+
+    drawCutsceneShout(ctx) {
+      const cs = this.cutscene;
+      if (!cs || cs.t < cs.shoutAt) return;
+      const b = this.boss;
+      const t = cs.t - cs.shoutAt;
+      const holdEnd = cs.holdEnd - cs.shoutAt;
+      const fade = t > holdEnd ? clamp(1 - (t - holdEnd) / Math.max(0.01, cs.dur - cs.holdEnd), 0, 1) : 1;
+      const pop = t < 0.16 ? 1 + (1 - easeOutCubic(clamp(t / 0.16, 0, 1))) * 1.1 : 1;
+      const shakeX = Math.sin(t * 46) * 3.5 * clamp(t / 0.1, 0, 1) * fade;
+      const sx = ARENA.cx + b.x;
+      const sy = Math.max(150, ARENA.cy + b.y - 172);
+      ctx.save();
+      ctx.globalAlpha = fade;
+      ctx.translate(sx + shakeX, sy);
+      ctx.scale(pop, pop);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = '900 96px "KaiTi","STKaiti","FangSong","Microsoft YaHei",serif';
+      ctx.lineJoin = 'round';
+      ctx.save(); ctx.globalAlpha = fade * 0.32; ctx.lineWidth = 28; ctx.strokeStyle = '#ff3a2a'; ctx.strokeText('找 死', 0, 0); ctx.restore();
+      ctx.lineWidth = 12; ctx.strokeStyle = 'rgba(24,4,6,0.95)'; ctx.strokeText('找 死', 0, 0);
+      const g = ctx.createLinearGradient(0, -48, 0, 48);
+      g.addColorStop(0, '#fff2e0'); g.addColorStop(0.45, '#ff7a5a'); g.addColorStop(1, '#c41f1a');
+      ctx.fillStyle = g; ctx.fillText('找 死', 0, 0);
+      ctx.restore();
     }
 
     updateAmbientOnly(rawDt) {
@@ -892,6 +1011,26 @@
         h.t += dt;
         if (h.shape === 'fan') {
           if (h.t > h.delay + 0.25) { h.dead = true; arr.splice(i, 1); }
+          continue;
+        }
+        if (h.shape === 'tornado') {
+          // 跟踪旋风：限制转向速率追向无常
+          if (h.t < h.delay) continue;
+          const target = Math.atan2(p.y - h.y, p.x - h.x);
+          const diff = angleDiff(target, h.dir);
+          const maxTurn = (h.turnRate || 1.25) * dt;
+          h.dir += clamp(diff, -maxTurn, maxTurn);
+          h.x += Math.cos(h.dir) * h.speed * dt;
+          h.y += Math.sin(h.dir) * h.speed * dt;
+          const tobj = { x: h.x, y: h.y };
+          ellipseClamp(tobj, ARENA.playRx * 0.98, ARENA.playRy * 0.98);
+          h.x = tobj.x; h.y = tobj.y;
+          h.life -= dt;
+          if (h.life <= 0) { h.dead = true; arr.splice(i, 1); continue; }
+          if (!h.hitPlayer && p.state !== 'dead' && dist(h.x, h.y, p.x, p.y) <= h.radius + p.radius * 0.5) {
+            this.resolveHazard(h);
+            if (h.hitPlayer || h.dead) { h.dead = true; arr.splice(i, 1); continue; }
+          }
           continue;
         }
         if (h.shape === 'projectile') {
@@ -1061,7 +1200,7 @@
 
     onBossMoveStart(id, name) {
       let tag = '';
-      if (['leap', 'rain', 'bloodMoon'].includes(id)) tag = '闪避';
+      if (['leap', 'rain', 'bloodMoon', 'gale'].includes(id)) tag = '闪避';
       else if (['combo', 'thrust', 'backstep', 'illusion'].includes(id)) tag = '可格挡';
       else if (id === 'waves') tag = '剑气可格挡';
       this.moveCallout = { text: name, tag, t: 0, dur: 1.1, id };
@@ -1120,6 +1259,56 @@
       // 红岚羽化：玩家也获得一次喘息与 1 根羽毛
       const gained = this.player.addFeather(1);
       if (gained > 0) this.floatAtPlayer('+1 羽', { color: '#ffe2a0', size: 24, life: 1.1, glow: '#ffb84a' });
+    }
+
+    /* 瑜夏被击倒：小美已清，进入「找死」演出 → 演出结束后红岚暴走、音乐加速 */
+    onYuxiaDown() {
+      const p = this.player, b = this.boss;
+      // 音乐停止
+      this.audio.pauseMusic();
+      // 所有操作失效
+      this.input.clearVirtual();
+      for (const k of ['attackBuf', 'heavyBuf', 'dodgeBuf', 'parryBuf', 'skillBuf', 'healBuf']) p[k] = 0;
+      p.state = 'idle'; p.stateT = 0; p.vx = 0; p.vy = 0; p.moving = false; p.trailActive = false;
+      p.ghosts.length = 0;
+      // 红岚停下当前动作，进入叫喊演出
+      b.cancelCurrentAttack(false);
+      b.clearAllHazards();
+      b.state = 'idle'; b.stateT = 0; b.currentMove = null; b.moveData = {};
+      b.anim = { id: 'none', t: 0, dur: 1 };
+      b.untargetable = false; b.visible = true; b.airborne = false; b.jumpZ = 0; b.levitate = 0; b.executing = false;
+      b.cutsceneShout = true;
+      this.cutscene = {
+        t: 0, pause: BERSERK_CUT_PAUSE,
+        dur: BERSERK_CUT_PAUSE + BERSERK_CUT_DUR,
+        growT: BERSERK_CUT_GROW,
+        shoutAt: BERSERK_CUT_PAUSE + BERSERK_CUT_GROW,
+        holdEnd: BERSERK_CUT_PAUSE + BERSERK_CUT_HOLD_END,
+        shouted: false,
+      };
+      this.slowmo = 0;
+      this.moveCallout = null;
+      this.addShake(8);
+      this.flashScreen('rgba(190,225,255,0.26)', 0.28);
+    }
+
+    /* 红岚暴走演出：长翅、咆哮、血色羽爆 */
+    onBossBerserk() {
+      this.slowmo = Math.max(this.slowmo, 0.22);
+      this.addHitstop(0.035); this.addShake(15);
+      this.flashScreen('rgba(255,60,40,0.34)', 0.44);
+      this.audio.sfx('berserk', { vol: 0.95 });
+      const b = this.boss, sp = SCREEN(b.x, b.y);
+      this.ringBurst(b.x, b.y, 'rgba(255,80,60,0.95)', 3);
+      for (let i = 0; i < 34; i++) {
+        const a = rand(0, TAU), v = rand(60, 320);
+        this.particles.add({
+          x: sp[0] + rand(-16, 16), y: sp[1] - rand(20, 110), vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.6 - rand(20, 140),
+          drag: 0.04, grav: 90, life: rand(0.5, 1.3), size: rand(3.5, 7), sizeEnd: 1,
+          color: choice(['#c5342e', '#8e1d24', '#e0653c', '#ffb0a0']), kind: 'feather', rot: rand(TAU), vrot: rand(-5, 5), additive: true, glow: true, glowSize: 12,
+        });
+      }
+      this.showBanner('暴 走', '赤羽狂岚 · 红岚失控', { dur: 2.4, color: '#ff5a48', style: 'phase' });
     }
 
     onBossDeath() {
@@ -1215,6 +1404,7 @@
     playerHit(dmg, opts) {
       const b = this.boss, p = this.player;
       const half = (opts.arc * Math.PI / 180) / 2;
+      this.summons.tryHitYuxia(p.x, p.y, p.facing, opts.range, half);
       this.summons.tryBlockFeedback(p.x, p.y, p.facing, opts.range, half);
       if (!b || b.state === 'dead' || b.state === 'intro' || b.untargetable) return false;
       if (!hitArc(p.x, p.y, p.facing, opts.range, half, b.x, b.y, b.radius)) return false;
@@ -1269,6 +1459,7 @@
     playerHeavyHit() {
       const b = this.boss, p = this.player;
       const half = (HEAVY_CFG.arc * Math.PI / 180) / 2;
+      this.summons.tryHitYuxia(p.x, p.y, p.facing, HEAVY_CFG.range, half);
       this.summons.tryBlockFeedback(p.x, p.y, p.facing, HEAVY_CFG.range, half);
       if (!b || b.state === 'dead' || b.state === 'intro' || b.untargetable) return false;
       if (!hitArc(p.x, p.y, p.facing, HEAVY_CFG.range, half, b.x, b.y, b.radius)) return false;
@@ -1415,7 +1606,7 @@
       ctx.fillStyle = 'rgba(255,130,70,0.55)'; ctx.fillRect(628, 262, 24, 70);
       // 红色牌匾
       ctx.fillStyle = '#5e1418'; ctx.fillRect(620, 240, 40, 13); ctx.strokeStyle = 'rgba(216,170,88,0.6)'; ctx.lineWidth = 1; ctx.strokeRect(620, 240, 40, 13);
-      ctx.fillStyle = 'rgba(240,205,130,0.8)'; ctx.font = '700 9px "KaiTi","STKaiti",serif'; ctx.textAlign = 'center'; ctx.fillText('云 顶', 640, 250);
+      ctx.fillStyle = 'rgba(240,205,130,0.8)'; ctx.font = '700 9px "KaiTi","STKaiti",serif'; ctx.textAlign = 'center'; ctx.fillText('佛 源', 640, 250);
 
       // 雾气
       const fog = ctx.createLinearGradient(0, 250, 0, 430);
@@ -1571,6 +1762,7 @@
       this.particles.draw(ctx);
       this.floatTexts.draw(ctx);
       this.drawWorldPrompts(ctx);
+      if (this.cutscene) this.drawCutsceneShout(ctx);
       this.ambient.drawEmbers(ctx, this.phase2 ? 2 : 1, 1);
       ctx.restore();
 
@@ -1681,9 +1873,11 @@
         ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(x, y, 40 * k, 12 * k, 0, 0, TAU); ctx.fill();
         if (this.phase2 && b.visible) {
           ctx.save(); ctx.globalCompositeOperation = 'lighter';
-          const gg = ctx.createRadialGradient(x, y, 5, x, y, 66);
-          gg.addColorStop(0, `rgba(255,70,50,${0.24 + 0.07 * Math.sin(this.t * 4)})`); gg.addColorStop(1, 'rgba(255,50,40,0)');
-          ctx.fillStyle = gg; ctx.beginPath(); ctx.ellipse(x, y, 62, 22, 0, 0, TAU); ctx.fill(); ctx.restore();
+          const bers = b.berserk;
+          const gg = ctx.createRadialGradient(x, y, 5, x, y, bers ? 86 : 66);
+          gg.addColorStop(0, bers ? `rgba(255,60,40,${0.36 + 0.1 * Math.sin(this.t * 7)})` : `rgba(255,70,50,${0.24 + 0.07 * Math.sin(this.t * 4)})`);
+          gg.addColorStop(1, 'rgba(255,50,40,0)');
+          ctx.fillStyle = gg; ctx.beginPath(); ctx.ellipse(x, y, bers ? 82 : 62, bers ? 28 : 22, 0, 0, TAU); ctx.fill(); ctx.restore();
         }
       }
       ctx.restore();
@@ -1727,19 +1921,26 @@
             this.trailW.push(wp, life);
           }
         } else if (it.kind === 'b') {
-          // 二阶段 / 转阶段的红焰气场
+          // 二阶段 / 转阶段的红焰气场（暴走时更盛）
           if ((this.phase2 || b.state === 'phaseTransition') && b.state !== 'dead') {
+            const bers = b.berserk;
             const sx = ARENA.cx + b.x, sy = ARENA.cy + b.y - 58 - (b.levitate || 0);
             ctx.save(); ctx.globalCompositeOperation = 'lighter';
-            const pulse = 0.55 + 0.25 * Math.sin(t * 5);
-            const rg = ctx.createRadialGradient(sx, sy, 10, sx, sy, 110);
-            rg.addColorStop(0, `rgba(255,80,50,${0.2 * pulse})`); rg.addColorStop(0.55, `rgba(220,40,40,${0.1 * pulse})`); rg.addColorStop(1, 'rgba(200,20,30,0)');
-            ctx.fillStyle = rg; ctx.beginPath(); ctx.ellipse(sx, sy, 92, 118, 0, 0, TAU); ctx.fill();
+            const pulse = 0.55 + 0.25 * Math.sin(t * (bers ? 8 : 5));
+            const rad = bers ? 136 : 110;
+            const rg = ctx.createRadialGradient(sx, sy, 10, sx, sy, rad);
+            if (bers) {
+              rg.addColorStop(0, `rgba(255,70,45,${0.32 * pulse})`); rg.addColorStop(0.55, `rgba(230,30,35,${0.16 * pulse})`); rg.addColorStop(1, 'rgba(200,20,30,0)');
+            } else {
+              rg.addColorStop(0, `rgba(255,80,50,${0.2 * pulse})`); rg.addColorStop(0.55, `rgba(220,40,40,${0.1 * pulse})`); rg.addColorStop(1, 'rgba(200,20,30,0)');
+            }
+            ctx.fillStyle = rg; ctx.beginPath(); ctx.ellipse(sx, sy, bers ? 112 : 92, bers ? 140 : 118, 0, 0, TAU); ctx.fill();
             ctx.restore();
           }
           const pose = MW.characters.honglanPose(b, t);
+          if (this.cutscene) pose.headScale = this.cutsceneHeadScale();
           const bx = ARENA.cx + b.x, by = ARENA.cy + b.y;
-          const wp = MW.characters.drawHongLan(ctx, bx, by, b.facing, pose, t, b.phase);
+          const wp = MW.characters.drawHongLan(ctx, bx, by, b.facing, pose, t, b.phase, b.berserk);
           if (b.hitFlash > 0.04) this.drawHitFlash(ctx, bx, by - 78, 70, b.hitFlash, '255,230,196', '255,96,70');
           if (this.bossTrailActive(b)) this.trailB.push(wp, b.phase === 2 ? 0.17 : 0.15);
         } else if (it.kind === 'x') {
@@ -1755,6 +1956,7 @@
           const play = yy.state === 'play' ? clamp(yy.t / 2.4, 0, 1) : (yy.state === 'vanish' ? 1 : 0);
           MW.summons.drawYuxia(ctx, ARENA.cx + yy.x, ARENA.cy + yy.y, t, {
             alpha: yy.alpha, play, seed: yy.seed,
+            down: yy.state === 'down' ? clamp(yy.t / 0.32, 0, 1) : 0,
           });
         }
       }
@@ -1775,7 +1977,15 @@
 
     drawProjectiles(ctx) {
       for (const h of this.hazards) {
-        if (h.dead || h.shape !== 'projectile') continue;
+        if (h.dead) continue;
+        if (h.shape === 'tornado') {
+          const tk = clamp(h.t / 0.2, 0.2, 1);
+          ctx.save(); ctx.globalAlpha = tk;
+          MW.fx.drawTornado(ctx, h, this.t);
+          ctx.restore();
+          continue;
+        }
+        if (h.shape !== 'projectile') continue;
         if (h.t < h.delay - 0.02) continue;
         const k = clamp((h.t - (h.delay - 0.02)) / 0.08, 0.2, 1);
         ctx.save(); ctx.globalAlpha = k;
@@ -1990,12 +2200,13 @@
       ctx.strokeStyle = this.phase2 ? 'rgba(255,110,88,0.6)' : 'rgba(216,170,88,0.4)'; ctx.lineWidth = 1.5; ctx.stroke();
       ctx.textAlign = 'left';
       ctx.font = `700 25px ${serif}`; ctx.fillStyle = '#ffe9d2'; ctx.fillText('红 岚', 468, 36);
-      ctx.font = `500 12px ${sans}`; ctx.fillStyle = 'rgba(238,196,164,0.7)'; ctx.fillText('血羽剑主', 532, 38);
+      ctx.font = `500 12px ${sans}`; ctx.fillStyle = 'rgba(238,196,164,0.7)'; ctx.fillText('赤羽剑主', 532, 38);
       if (this.phase2) {
-        roundRect(ctx, 600, 25, 76, 20, 10);
-        ctx.fillStyle = 'rgba(150,26,26,0.9)'; ctx.fill();
-        ctx.strokeStyle = 'rgba(255,180,120,0.8)'; ctx.lineWidth = 1.2; ctx.stroke();
-        ctx.font = `700 11.5px ${sans}`; ctx.fillStyle = '#ffe0b8'; ctx.textAlign = 'center'; ctx.fillText('羽 化 · 二', 638, 35.5);
+        roundRect(ctx, 596, 25, 84, 20, 10);
+        ctx.fillStyle = b.berserk ? 'rgba(206,32,26,0.95)' : 'rgba(150,26,26,0.9)'; ctx.fill();
+        ctx.strokeStyle = b.berserk ? 'rgba(255,200,140,0.95)' : 'rgba(255,180,120,0.8)'; ctx.lineWidth = 1.2; ctx.stroke();
+        ctx.font = `700 11.5px ${sans}`; ctx.fillStyle = '#ffe0b8'; ctx.textAlign = 'center';
+        ctx.fillText(b.berserk ? '暴 走 · 狂' : '羽 化 · 二', 638, 35.5);
       }
       ctx.textAlign = 'right'; ctx.font = `600 12px ${sans}`; ctx.fillStyle = '#f1dfc4';
       ctx.fillText(`${Math.ceil(b.hp)} / ${b.maxHp}`, 1046, 37);
@@ -2028,8 +2239,8 @@
       ctx.textAlign = 'left'; ctx.font = `500 11px ${sans}`; ctx.fillStyle = 'rgba(224,198,160,0.65)';
       ctx.fillText('架势', 468, 88);
       ctx.fillStyle = 'rgba(224,198,160,0.5)'; ctx.fillText('重击正面 / 精准格挡可削减架势', 500, 88);
-      ctx.textAlign = 'right'; ctx.fillStyle = this.phase2 ? '#ffb39a' : 'rgba(224,198,160,0.65)';
-      ctx.fillText(this.phase2 ? '第二阶段 · 血月羽化' : '第一阶段 · 剑心通明', 1046, 88);
+      ctx.textAlign = 'right'; ctx.fillStyle = b.berserk ? '#ff8d70' : (this.phase2 ? '#ffb39a' : 'rgba(224,198,160,0.65)');
+      ctx.fillText(b.berserk ? '暴走 · 赤羽狂岚' : (this.phase2 ? '第二阶段 · 血月羽化' : '第一阶段 · 剑心通明'), 1046, 88);
 
       /* ---------- 招式名播报 ---------- */
       const hideCallout = (this.banner && (this.banner.style === 'parry' || this.banner.style === 'phase' || this.banner.style === 'victory') && this.banner.t < this.banner.dur - 0.25) || ['kneel', 'stagger', 'recover'].includes(b.state);
@@ -2077,8 +2288,8 @@
       ctx.font = `500 12px ${sans}`; ctx.fillStyle = this.audio.muted ? '#ff9a8a' : 'rgba(230,208,178,0.7)';
       ctx.fillText(this.audio.muted ? 'M · 声音已关' : 'M · 声音开', 1256, 59);
       ctx.fillStyle = 'rgba(230,208,178,0.5)'; ctx.font = `500 11.5px ${sans}`;
-      ctx.fillText('云顶城 · 血月夜', 1256, 79);
-      if (this.phase2) {
+      ctx.fillText('佛源镇 · 唐王行宫', 1256, 79);
+      if (this.phase2 && !b.berserk) {
         const sm = this.summons;
         const max = MW.summons.XIAOMEI_MAX;
         ctx.font = `600 11.5px ${sans}`;
@@ -2227,10 +2438,16 @@
     try {
       window.__game = new Game();
       const g = window.__game;
-      // 可选：放入 assets/honglan.mp3 或 assets/honglan.ogg 即可替换为外部红岚战配乐
+      // 可选：放入 assets/honglan.mp3 或 assets/honglan.ogg 即可替换外部配乐
+      // 标题界面循环播放 1 ~ 27s，战斗（含二阶段）循环播放 27s ~ 结尾
+      // 音乐在玩家点击「点击屏幕任意位置继续」后才开始播放
       g.audio.tryExternal('assets/honglan.mp3').then((ok) => ok ? true : g.audio.tryExternal('assets/honglan.ogg')).then((ok) => {
-        if (ok && ['fight', 'phase2'].includes(g.audio.mode) && g.mode === 'playing') g.audio.playMusic(g.audio.mode);
+        if (!ok || g.audioGateOpen) return;
+        if (g.audio.mode === 'title' && g.mode === 'title') g.audio.playMusic('title');
+        else if (['fight', 'phase2'].includes(g.audio.mode) && g.mode === 'playing') g.audio.playMusic(g.audio.mode);
       }).catch(() => {});
+      // 可选结算音乐：assets/victory.mp3（胜利）/ assets/failure.mp3（失败），缺失则静音
+      g.audio.tryEndMusic();
     } catch (e) {
       console.error(e);
       const el = document.getElementById('fatal');

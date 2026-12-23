@@ -1,6 +1,7 @@
 /* ============================================================
  * summons.js : 红岚二阶段「琴音召灵」
- *   - 瑜夏：每隔 YUXIA_INTERVAL 秒现身抚琴，召唤小美后消散（幻影 · 不可攻击）
+ *   - 瑜夏：每隔 YUXIA_INTERVAL 秒现身抚琴，召唤小美后消散
+ *           可被攻击：一击即倒地 → 场上所有小美消失 → 红岚暴走
  *   - 小美：无敌，每 XIAOMEI_FIRE_INTERVAL 秒喷火球，场上最多 XIAOMEI_MAX 只
  *   - 所有数值均可在 URL query 中临时覆盖，见下方说明
  * ============================================================ */
@@ -32,6 +33,7 @@
   const YUXIA_APPEAR = qNum(['yuxiaAppear', 'yuxia_appear'], 0.55, 0, 5);                      // 现身淡入
   const YUXIA_PLAY = qNum(['yuxiaPlay', 'yuxia_play'], 2.4, 0, 30);                           // 抚琴时长（结束时召唤小美）
   const YUXIA_VANISH = qNum(['yuxiaVanish', 'yuxia_vanish'], 0.8, 0, 5);                      // 消散淡出
+  const YUXIA_DOWN = qNum(['yuxiaDown', 'yuxia_down'], 1.25, 0.2, 5);                         // 被击倒后倒地消散时长
   const XIAOMEI_MAX = Math.round(qNum(['xiaomeiMax', 'xiaomei', 'xiaomei_max', 'maxXiaomei'], 5, 0, 12)); // 场上最多几只小美
   const XIAOMEI_FIRE_INTERVAL = qNum(['fireInterval', 'fire', 'fire_interval', 'xiaomeiFire'], 3, 0.2, 60); // 每几秒喷一次火球
   const XIAOMEI_CHARGE = qNum(['charge', 'fireCharge', 'xiaomeiCharge'], 0.55, 0, 5);         // 喷火前摇（鼻尖蓄光）
@@ -64,7 +66,7 @@
 
     get phaseActive() {
       const b = this.game.boss;
-      return this.game.phase2 && !!b && b.state !== 'dead' && b.state !== 'phaseTransition' && this.game.player.state !== 'dead';
+      return this.game.phase2 && !!b && b.state !== 'dead' && b.state !== 'phaseTransition' && !b.berserk && this.game.player.state !== 'dead';
     }
 
     update(dt) {
@@ -74,7 +76,6 @@
       const y = this.yuxia;
       if (y) {
         y.t += dt;
-        if (y.blockCd > 0) y.blockCd -= dt;
         if (y.state === 'appear') {
           y.alpha = clamp(y.t / YUXIA_APPEAR, 0, 1);
           if (y.t >= YUXIA_APPEAR) { y.state = 'play'; y.t = 0; y.alpha = 1; }
@@ -86,6 +87,18 @@
             y.state = 'vanish'; y.t = 0;
             if (!y.summoned) { y.summoned = true; this.trySummon(y); }
           }
+        } else if (y.state === 'down') {
+          // 被击倒：倒地一段时间后消散
+          y.alpha = clamp(1 - Math.max(0, y.t - YUXIA_DOWN * 0.45) / (YUXIA_DOWN * 0.55), 0, 1);
+          if (chance(0.4)) {
+            const sp = S(y.x + rand(-20, 20), y.y);
+            g.particles.add({
+              x: sp[0], y: sp[1] - rand(4, 46), vx: rand(-18, 18), vy: -rand(14, 46),
+              drag: 0.02, life: rand(0.4, 0.8), size: rand(2, 4), sizeEnd: 0,
+              color: choice(['#cfe9ff', '#ffffff', '#9fd0ff']), kind: 'spark', additive: true, glow: true, glowSize: 10,
+            });
+          }
+          if (y.t >= YUXIA_DOWN) this.yuxia = null;
         } else if (y.state === 'vanish') {
           y.alpha = clamp(1 - y.t / YUXIA_VANISH, 0, 1);
           if (chance(0.45)) {
@@ -101,7 +114,7 @@
       }
 
       /* ---------- 每隔 YUXIA_INTERVAL 秒一次的召唤计时（仅二阶段） ---------- */
-      if (XIAOMEI_MAX > 0 && this.phaseActive) {
+      if (XIAOMEI_MAX > 0 && this.phaseActive && !this.game.cutscene) {
         this.timer += dt;
         if (this.timer >= YUXIA_INTERVAL && !this.yuxia) {
           this.timer -= YUXIA_INTERVAL;
@@ -124,7 +137,7 @@
         for (const s of this.xiaomei) if (dist(spot[0], spot[1], s.ax, s.ay) < 150) score -= 220;
         if (score > bestScore) { bestScore = score; best = spot; }
       }
-      this.yuxia = { x: best[0], y: best[1], state: 'appear', t: 0, alpha: 0, summoned: false, seed: rand(0, TAU), blockCd: 0 };
+      this.yuxia = { x: best[0], y: best[1], state: 'appear', t: 0, alpha: 0, summoned: false, seed: rand(0, TAU) };
       this.noteT = 0.15;
       g.audio.sfx('pipa', { vol: 0.85 });
       g.moveCallout = { text: '瑜夏 · 琴音召灵', tag: '小美 · 无敌', t: 0, dur: 1.5, id: 'yuxia' };
@@ -245,7 +258,61 @@
       }
     }
 
-    /* ---------------- 玩家攻击命中无敌召唤物时的反馈 ---------------- */
+    /* ---------------- 瑜夏被击倒 ---------------- */
+    tryHitYuxia(x, y, facing, range, half) {
+      const yy = this.yuxia;
+      if (!yy || (yy.state !== 'appear' && yy.state !== 'play')) return false;
+      if (yy.alpha < 0.35) return false;
+      if (!hitArc(x, y, facing, range, half, yy.x, yy.y, 28)) return false;
+      return this.hitYuxia();
+    }
+
+    hitYuxia() {
+      const y = this.yuxia;
+      if (!y || y.state === 'down' || y.state === 'vanish') return false;
+      const g = this.game;
+      y.state = 'down'; y.t = 0; y.alpha = 1;
+      g.audio.sfx('yuxiaDown', { vol: 0.95 });
+      const sp = S(y.x, y.y);
+      g.floatTexts.add(sp[0], sp[1] - 150, '倒 地', { color: '#e8f4ff', size: 30, life: 1.15, glow: '#9fd0ff', stroke: 'rgba(14,20,34,0.95)', pop: 0.3 });
+      g.ringBurst(y.x, y.y, 'rgba(180,220,255,0.9)', 2);
+      for (let i = 0; i < 22; i++) {
+        const a = rand(0, TAU), r = rand(6, 46), v = rand(40, 220);
+        g.particles.add({
+          x: sp[0] + Math.cos(a) * r, y: sp[1] - rand(10, 110), vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.6 - rand(20, 90),
+          drag: 0.04, grav: 120, life: rand(0.4, 0.9), size: rand(2, 4.5), sizeEnd: 0,
+          color: choice(['#cfe9ff', '#ffffff', '#9fd0ff', '#ffe9c0']), kind: 'spark', additive: true, glow: true, glowSize: 12,
+        });
+      }
+      // 所有小美消失（含未命中的火球）
+      this.clearXiaomei(true);
+      // 触发红岚暴走
+      if (g.onYuxiaDown) g.onYuxiaDown();
+      return true;
+    }
+
+    /* 清除场上所有小美（poof=true 时带消散特效） */
+    clearXiaomei(poof) {
+      const g = this.game;
+      for (const s of this.xiaomei) {
+        if (!poof) continue;
+        const sp = S(s.x, s.y);
+        g.ringBurst(s.x, s.y, 'rgba(255,190,225,0.85)', 2);
+        for (let i = 0; i < 14; i++) {
+          const a = rand(0, TAU), r = rand(4, 26), v = rand(30, 130);
+          g.particles.add({
+            x: sp[0] + Math.cos(a) * r, y: sp[1] - rand(8, 56), vx: Math.cos(a) * v, vy: -rand(20, 90),
+            drag: 0.05, grav: 60, life: rand(0.4, 0.9), size: rand(3, 6), sizeEnd: 1,
+            color: choice(['#ffd9e8', '#ffb8d0', '#ffffff', '#ffe2f0']), kind: 'feather', rot: rand(TAU), vrot: rand(-4, 4), additive: true, glow: true, glowSize: 10,
+          });
+        }
+      }
+      if (poof && this.xiaomei.length) g.audio.sfx('summonPop', { vol: 0.8 });
+      for (const h of g.hazards) if (h.owner === 'summon') h.dead = true;
+      this.xiaomei.length = 0;
+    }
+
+    /* ---------------- 玩家攻击命中无敌小美时的反馈 ---------------- */
     tryBlockFeedback(x, y, facing, range, half) {
       const g = this.game;
       for (const s of this.xiaomei) {
@@ -256,14 +323,6 @@
         g.floatTexts.add(sp[0] + rand(-10, 10), sp[1] - 108, '无 敌', { color: '#ffe9b8', size: 22, life: 0.7, glow: '#ffcf6a', stroke: 'rgba(30,18,10,0.95)' });
         g.hitBurst(s.x, s.y, '#ffe2a0', 6, 140, false);
         g.audio.sfx('blocked', { vol: 0.7 });
-      }
-      const yy = this.yuxia;
-      if (yy && yy.alpha > 0.35 && yy.blockCd <= 0 && hitArc(x, y, facing, range, half, yy.x, yy.y, 28)) {
-        yy.blockCd = 0.6;
-        const sp = S(yy.x, yy.y);
-        g.floatTexts.add(sp[0] + rand(-10, 10), sp[1] - 128, '幻影 · 无敌', { color: '#cfe6ff', size: 20, life: 0.7, glow: '#9fd0ff', stroke: 'rgba(14,20,34,0.95)' });
-        g.hitBurst(yy.x, yy.y, '#cfe6ff', 6, 140, false);
-        g.audio.sfx('blocked', { vol: 0.6 });
       }
     }
 
@@ -288,10 +347,8 @@
 
     /* ---------------- 清场（Boss 死亡 / 玩家死亡 / 重开） ---------------- */
     clearAll() {
-      const g = this.game;
-      for (const h of g.hazards) if (h.owner === 'summon') h.dead = true;
+      this.clearXiaomei(false);
       this.yuxia = null;
-      this.xiaomei.length = 0;
       this.timer = 0;
     }
   }
@@ -305,12 +362,19 @@
     if (alpha <= 0.01) return;
     const seed = opts.seed || 0;
     const play = opts.play || 0;
+    const down = clamp(opts.down || 0, 0, 1);
     const sc = 0.88;
     const sway = Math.sin(t * 2.1 + seed);
     const bob = Math.sin(t * 2.7 + seed) * 2.0;
 
     ctx.save();
     ctx.globalAlpha *= alpha;
+    // 被击倒：整个人向后倒地
+    if (down > 0) {
+      ctx.translate(ox, oy);
+      ctx.rotate(-1.18 * down);
+      ctx.translate(-ox, -oy);
+    }
 
     // 地面灵光
     let g = ctx.createRadialGradient(ox, oy, 2, ox, oy, 46);
@@ -735,7 +799,7 @@
 
   MW.summons = {
     SummonDirector, drawYuxia, drawXiaomei,
-    YUXIA_INTERVAL, YUXIA_APPEAR, YUXIA_PLAY, YUXIA_VANISH,
+    YUXIA_INTERVAL, YUXIA_APPEAR, YUXIA_PLAY, YUXIA_VANISH, YUXIA_DOWN,
     XIAOMEI_MAX, XIAOMEI_FIRE_INTERVAL, XIAOMEI_CHARGE, XIAOMEI_RADIUS,
     FIREBALL_SPEED, FIREBALL_DMG, FIREBALL_KNOCK, FIREBALL_LIFE, FIREBALL_RADIUS,
   };

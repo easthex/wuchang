@@ -33,6 +33,26 @@ html, body {
 #titleScreen.show, #pauseScreen.show, #resultScreen.show, #introCard.show { display: flex; }
 #introCard.show { display: flex; }
 
+/* ---------------- 点击任意位置继续（音频解锁门） ---------------- */
+#audioGate {
+  z-index: 30; display: flex; align-items: center; justify-content: center;
+  cursor: pointer; text-align: center;
+  background: radial-gradient(ellipse at 50% 45%, rgba(18, 12, 20, 0.58) 0%, rgba(4, 4, 8, 0.86) 70%, rgba(2, 2, 6, 0.94) 100%);
+  backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
+}
+#audioGate.hidden { display: none !important; }
+.audio-gate-inner { display: flex; flex-direction: column; align-items: center; gap: 1.4cqh; }
+.audio-gate-main {
+  font-family: "STKaiti", "KaiTi", "FangSong", "Microsoft YaHei", serif; font-weight: 700;
+  font-size: 2.6cqw; letter-spacing: 0.22em; color: #fff0d8;
+  text-shadow: 0 2px 0 #2a0d0d, 0 0 26px rgba(255, 180, 110, 0.4), 0 4px 14px rgba(0, 0, 0, 0.85);
+  animation: softPulse 1.9s ease-in-out infinite;
+}
+.audio-gate-sub {
+  font-size: 0.95cqw; letter-spacing: 0.2em; color: rgba(240, 214, 178, 0.72);
+  text-shadow: 0 1px 4px #000;
+}
+
 /* ---------------- 通用 ---------------- */
 kbd {
   display: inline-flex; align-items: center; justify-content: center;
@@ -170,7 +190,7 @@ h1 {
 .intro-line { width: 18cqw; height: 1px; margin-bottom: 1.5cqh; background: linear-gradient(90deg, transparent, #e2b470 30%, #e2b470 70%, transparent); box-shadow: 0 0 12px rgba(226, 180, 112, 0.5); }
 .intro-sub {
   font-family: "STKaiti", "KaiTi", "FangSong", serif; font-size: 2.0cqw; letter-spacing: 0.5em; padding-left: 0.5em;
-  color: #ffb9a4; text-shadow: 0 0 22px rgba(255, 90, 70, 0.55), 0 2px 4px #000;
+  color: #ff1a12; text-shadow: 0 0 26px rgba(255, 30, 20, 0.92), 0 0 10px rgba(255, 70, 45, 0.75), 0 2px 4px #000;
   animation: introSub 0.8s 0.35s ease both;
 }
 .intro-quote { margin-top: 2.5cqh; font-family: "KaiTi", "STKaiti", "FangSong", serif; font-size: 1.12cqw; letter-spacing: 0.18em; color: rgba(244, 222, 198, 0.72); animation: introSub 0.8s 0.6s ease both; }
