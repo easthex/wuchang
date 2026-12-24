@@ -163,6 +163,11 @@ h1 {
 .start-row { display: flex; align-items: center; gap: 1.3cqw; margin-top: 1.35cqh; }
 .footnote { margin-top: 0.55cqh; font-size: 0.68cqw; letter-spacing: 0.06em; color: rgba(220, 200, 175, 0.42); }
 .footnote kbd { min-width: 1.3cqw; height: 1.3cqw; font-size: 0.62cqw; }
+.title-ver {
+  position: absolute; left: 1.4cqw; bottom: 1.1cqw; pointer-events: none;
+  font-size: 0.72cqw; letter-spacing: 0.08em; color: rgba(230, 208, 178, 0.55);
+  text-shadow: 0 1px 3px #000;
+}
 .title-vertical {
   position: absolute; right: 2.2cqw; top: 16cqh;
   writing-mode: vertical-rl;
@@ -384,3 +389,4 @@ h1 {
   transition: width 0.18s ease;
 }
 .loading-pct { font-size: 0.82cqw; letter-spacing: 0.14em; color: #ffd9a0; text-shadow: 0 1px 4px #000; }
+.loading-ver { font-size: 0.7cqw; letter-spacing: 0.1em; color: rgba(230, 208, 178, 0.55); text-shadow: 0 1px 3px #000; }

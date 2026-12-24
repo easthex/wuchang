@@ -8,13 +8,13 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <title>明末：渊虚之羽 — 无常 VS 红岚</title>
-  <link id="styleLink" rel="stylesheet" href="css/style.css">
+  <link id="styleLink" rel="stylesheet" href="css/style.css?v=20261224033751">
   <script>
     // 资源版本号：优先读取页面 URL 的 ?v=（如 index.html?v=2）；
     // 未带参数时使用下面的默认版本常量（发版时把它 +1 或改成日期即可）。
     // 同一版本内浏览器会走缓存，不会重复下载 JS/CSS/音频。
     (function () {
-      var DEFAULT_VERSION = '1';
+      var DEFAULT_VERSION = '20261224033751';
       var qv = '';
       try { qv = new URLSearchParams(window.location.search || '').get('v') || ''; } catch (e) { qv = ''; }
       var v = qv || DEFAULT_VERSION;
@@ -36,6 +36,7 @@
           <div class="loading-sub" id="loadingLabel">载入中…</div>
           <div class="loading-bar"><div class="loading-fill" id="loadingFill"></div></div>
           <div class="loading-pct" id="loadingPct">0%</div>
+          <div class="loading-ver" id="loadingVer"></div>
         </div>
       </div>
 
@@ -88,6 +89,7 @@
           <div class="footnote">斜 45° 俯视 Boss 战 · 程序化国风配乐 · 建议开启声音（<kbd>M</kbd> 静音）</div>
         </div>
         <div class="title-vertical">动我可以 · 别碰瑜夏</div>
+        <div id="titleVer" class="title-ver"></div>
       </div>
 
       <!-- 开场字幕 -->
@@ -177,6 +179,16 @@
       var el = document.getElementById('loadingScreen');
       if (el) el.classList.add('hidden');
     };
+  </script>
+  <script>
+    // 在加载界面与主界面显示当前资源版本号
+    (function () {
+      var t = "v" + (window.__ASSET_V || "1");
+      var a = document.getElementById("loadingVer");
+      var b = document.getElementById("titleVer");
+      if (a) a.textContent = t;
+      if (b) b.textContent = t;
+    })();
   </script>
   <script>
     // 脚本按统一版本号加载（来自页面 URL 的 ?v= 或默认常量，见 head 中的脚本）

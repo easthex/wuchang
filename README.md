@@ -29,6 +29,7 @@ python -m http.server 8080
 - 页面加载时读取 `?v=`（如 `index.html?v=2`），存到 `window.__ASSET_V`，再统一拼到 `css/style.css?v=…`、全部 `js/*.js?v=…` 与音频（`honglan.mp3 / victory.mp3 / failure.mp3?v=…`）上；
 - **同一版本内浏览器会走缓存**（不会每次重下 JS/CSS/8MB 音频）；发新版时把 URL 的 `v` 改成新值（如 `?v=2`）或把 `index.html` 里的 `DEFAULT_VERSION` 改掉，即可立即拿到新资源；
 - 想固定/回退旧版：用旧 `?v=` 访问即可（如 `index.html?v=1`）；
+- **一键写入版本号**：双击根目录的 `ver.bat`（或运行 `node scripts/stamp-version.js`）会把当前时间戳（UTC `YYYYMMDDHHMMSS`）写入 `index.html` 中所有本地资源引用（`css/style.css?v=…` 与 `DEFAULT_VERSION`，后者驱动全部 JS / 音频 / 运行时 CSS），也可指定版本：`ver.bat --version=20261224`；重复执行会自动替换旧 `?v=`，不会叠加。
 - `index.html` 本身仍受 GitHub Pages 默认 `max-age=600`（10 分钟）影响：改默认常量后最多等 10 分钟，或强制刷新（Ctrl+F5 / Cmd+Shift+R）；带新 `?v=` 的 URL 会立即取新 HTML。
 
 ## 操作

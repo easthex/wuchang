@@ -612,6 +612,10 @@
       this.bgCanvas.width = W; this.bgCanvas.height = H;
       this.buildBackground();
       this.audioGateOpen = true;
+      // 在加载界面 / 主界面显示当前版本号
+      const verText = "v" + (window.__ASSET_V || "1");
+      const lvEl = document.getElementById("loadingVer"); if (lvEl) lvEl.textContent = verText;
+      const tvEl = document.getElementById("titleVer"); if (tvEl) tvEl.textContent = verText;
       this.loading = true; // 资源预加载中：禁止开始/播放
       this.bindUI();
       this.touchMode = !!MW.IS_TOUCH;
