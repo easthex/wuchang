@@ -848,30 +848,43 @@
     // 可选：加载外部音乐文件（标题循环 LOOP_START~LOOP_SPLIT，战斗循环 LOOP_SPLIT~结尾）
     tryExternal(url) {
       return new Promise((resolve) => {
+        let settled = false;
+        const finish = (ok) => { if (settled) return; settled = true; clearTimeout(timer); resolve(ok); };
+        const timer = setTimeout(() => finish(false), 15000);
         const a = new Audio(url);
         a.loop = false;
         a.preload = 'auto';
         a.volume = 0.6;
         a.addEventListener('ended', () => this.onExternalEnded());
-        a.addEventListener('canplaythrough', () => { this.external = a; resolve(true); }, { once: true });
-        a.addEventListener('error', () => resolve(false), { once: true });
+        a.addEventListener('canplaythrough', () => { this.external = a; finish(true); }, { once: true });
+        a.addEventListener('error', () => finish(false), { once: true });
+        a.load();
+      });
+    }
+
+    // 可选：加载单个结算音乐（assets/victory.mp3 或 assets/failure.mp3）
+    tryEndMusicOne(mode, url, v) {
+      const q = v ? ('?v=' + encodeURIComponent(v)) : '';
+      return new Promise((resolve) => {
+        let settled = false;
+        const finish = (ok) => { if (settled) return; settled = true; clearTimeout(timer); resolve(ok); };
+        const timer = setTimeout(() => finish(false), 15000);
+        const a = new Audio(url + q);
+        a.loop = true;
+        a.preload = 'auto';
+        a.volume = 0.6;
+        a.addEventListener('canplaythrough', () => { this.endAudio[mode] = a; finish(true); }, { once: true });
+        a.addEventListener('error', () => finish(false), { once: true });
         a.load();
       });
     }
 
     // 可选：预加载结算音乐 assets/victory.mp3、assets/failure.mp3（不存在则保持静音）
     tryEndMusic(v) {
-      const q = v ? ('?v=' + v) : '';
-      const load = (mode, url) => new Promise((resolve) => {
-        const a = new Audio(url + q);
-        a.loop = true;
-        a.preload = 'auto';
-        a.volume = 0.6;
-        a.addEventListener('canplaythrough', () => { this.endAudio[mode] = a; resolve(true); }, { once: true });
-        a.addEventListener('error', () => resolve(false), { once: true });
-        a.load();
-      });
-      return Promise.all([load('victory', 'assets/victory.mp3'), load('defeat', 'assets/failure.mp3')]);
+      return Promise.all([
+        this.tryEndMusicOne('victory', 'assets/victory.mp3', v),
+        this.tryEndMusicOne('defeat', 'assets/failure.mp3', v),
+      ]);
     }
   }
 

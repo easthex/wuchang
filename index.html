@@ -10,10 +10,17 @@
   <title>明末：渊虚之羽 — 无常 VS 红岚</title>
   <link id="styleLink" rel="stylesheet" href="css/style.css">
   <script>
-    // 样式表缓存破坏：每次加载用时间戳版本号，GitHub Pages 更新后无需手动清缓存
+    // 资源版本号：优先读取页面 URL 的 ?v=（如 index.html?v=2）；
+    // 未带参数时使用下面的默认版本常量（发版时把它 +1 或改成日期即可）。
+    // 同一版本内浏览器会走缓存，不会重复下载 JS/CSS/音频。
     (function () {
+      var DEFAULT_VERSION = '1';
+      var qv = '';
+      try { qv = new URLSearchParams(window.location.search || '').get('v') || ''; } catch (e) { qv = ''; }
+      var v = qv || DEFAULT_VERSION;
+      window.__ASSET_V = v;
       var l = document.getElementById('styleLink');
-      if (l) l.href = 'css/style.css?v=' + Date.now();
+      if (l) l.href = 'css/style.css?v=' + encodeURIComponent(v);
     })();
   </script>
 </head>
@@ -21,6 +28,16 @@
   <div id="app">
     <div id="stage">
       <canvas id="game" width="1280" height="720" aria-label="无常对红岚 Boss 战"></canvas>
+
+      <!-- 载入界面：预加载全部资源，完成后自动隐藏 -->
+      <div id="loadingScreen">
+        <div class="loading-inner">
+          <div class="loading-title">明末：渊虚之羽</div>
+          <div class="loading-sub" id="loadingLabel">载入中…</div>
+          <div class="loading-bar"><div class="loading-fill" id="loadingFill"></div></div>
+          <div class="loading-pct" id="loadingPct">0%</div>
+        </div>
+      </div>
 
       <!-- 点击任意位置继续（解除浏览器自动播放限制并开启音乐） -->
       <div id="audioGate" class="overlay show">
@@ -146,18 +163,38 @@
   </div>
 
   <script>
-    // 脚本缓存破坏：每次加载用时间戳版本号，GitHub Pages 更新后无需手动清缓存
+    // 载入进度控制（脚本加载占 0~38%，资源预加载占 40~100%）
+    window.__setLoading = function (pct, label) {
+      var v = Math.max(0, Math.min(100, pct));
+      var f = document.getElementById('loadingFill');
+      var p = document.getElementById('loadingPct');
+      var l = document.getElementById('loadingLabel');
+      if (f) f.style.width = v + '%';
+      if (p) p.textContent = Math.round(v) + '%';
+      if (l && label) l.textContent = label;
+    };
+    window.__finishLoading = function () {
+      var el = document.getElementById('loadingScreen');
+      if (el) el.classList.add('hidden');
+    };
+  </script>
+  <script>
+    // 脚本按统一版本号加载（来自页面 URL 的 ?v= 或默认常量，见 head 中的脚本）
     (function () {
-      var v = Date.now();
+      var v = window.__ASSET_V || '1';
       var files = ['js/utils.js', 'js/audio.js', 'js/characters.js', 'js/effects.js', 'js/boss.js', 'js/summons.js', 'js/touch.js', 'js/game.js'];
       var i = 0;
       function loadNext() {
-        if (i >= files.length) return;
+        if (i >= files.length) {
+          if (window.__setLoading) window.__setLoading(40, '载入资源…');
+          return;
+        }
+        var idx = i;
         var s = document.createElement('script');
-        s.src = files[i++] + '?v=' + v;
+        s.src = files[i++] + '?v=' + encodeURIComponent(v);
         s.async = false;
-        s.onload = loadNext;
-        s.onerror = loadNext;
+        s.onload = function () { if (window.__setLoading) window.__setLoading((idx + 1) / files.length * 38, '载入脚本 ' + (idx + 1) + '/' + files.length); loadNext(); };
+        s.onerror = function () { if (window.__setLoading) window.__setLoading((idx + 1) / files.length * 38, '载入脚本 ' + (idx + 1) + '/' + files.length); loadNext(); };
         document.body.appendChild(s);
       }
       loadNext();

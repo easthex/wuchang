@@ -612,6 +612,7 @@
       this.bgCanvas.width = W; this.bgCanvas.height = H;
       this.buildBackground();
       this.audioGateOpen = true;
+      this.loading = true; // 资源预加载中：禁止开始/播放
       this.bindUI();
       this.touchMode = !!MW.IS_TOUCH;
       if (this.touchMode && MW.setupTouchControls) MW.setupTouchControls(this);
@@ -653,6 +654,7 @@
     }
 
     dismissAudioGate() {
+      if (this.loading) return;
       if (!this.audioGateOpen) return;
       this.audioGateOpen = false;
       if (this.ui.gate) { this.ui.gate.classList.add('hidden'); this.ui.gate.classList.remove('show'); }
@@ -2435,23 +2437,52 @@
    * ============================================================ */
   function boot() {
     if (window.__game) return;
+    const setLoading = (pct, label) => { if (typeof window.__setLoading === 'function') window.__setLoading(pct, label); };
+    const finishLoading = () => { if (typeof window.__finishLoading === 'function') window.__finishLoading(); };
     try {
       window.__game = new Game();
       const g = window.__game;
-      // 可选：放入 assets/honglan.mp3 或 assets/honglan.ogg 即可替换外部配乐
-      // 标题界面循环播放 1 ~ 27s，战斗（含二阶段）循环播放 27s ~ 结尾
-      // 音乐在玩家点击「点击屏幕任意位置继续」后才开始播放
-      // 音频 URL 加时间戳版本号，避免更换音频后浏览器仍读旧缓存
-      const assetV = Date.now();
-      g.audio.tryExternal('assets/honglan.mp3?v=' + assetV).then((ok) => ok ? true : g.audio.tryExternal('assets/honglan.ogg?v=' + assetV)).then((ok) => {
-        if (!ok || g.audioGateOpen) return;
-        if (g.audio.mode === 'title' && g.mode === 'title') g.audio.playMusic('title');
-        else if (['fight', 'phase2'].includes(g.audio.mode) && g.mode === 'playing') g.audio.playMusic(g.audio.mode);
-      }).catch(() => {});
-      // 可选结算音乐：assets/victory.mp3（胜利）/ assets/failure.mp3（失败），缺失则静音
-      g.audio.tryEndMusic(assetV);
+      // 资源预加载：全部加载完才关闭载入界面、允许开始
+      // 可选：放入 assets/honglan.mp3（或 .ogg）替换配乐；assets/victory.mp3 / assets/failure.mp3 为结算音乐
+      // 标题循环 1 ~ 27s，战斗（含二阶段）循环 27s ~ 结尾；音乐在玩家点击「点击屏幕任意位置继续」后才开始播放
+      // URL 均带时间戳版本号，避免更换文件后浏览器仍读旧缓存
+      const assetV = window.__ASSET_V || '1';
+      const av = encodeURIComponent(assetV);
+      const tasks = [
+        { label: '音乐 · 红岚战曲', run: () => g.audio.tryExternal('assets/honglan.mp3?v=' + av).then((ok) => ok ? true : g.audio.tryExternal('assets/honglan.ogg?v=' + av)) },
+        { label: '音乐 · 胜利', run: () => g.audio.tryEndMusicOne('victory', 'assets/victory.mp3', assetV) },
+        { label: '音乐 · 失败', run: () => g.audio.tryEndMusicOne('defeat', 'assets/failure.mp3', assetV) },
+      ];
+      const total = tasks.length;
+      let done = 0;
+      let finished = false;
+      const finishAll = () => {
+        if (finished) return;
+        finished = true;
+        g.loading = false;
+        setLoading(100, '载入完成');
+        finishLoading();
+        // 若音频门已被关闭，按当前模式开始播放
+        if (!g.audioGateOpen) {
+          if (g.audio.mode === 'title' && g.mode === 'title') g.audio.playMusic('title');
+          else if (['fight', 'phase2'].includes(g.audio.mode) && g.mode === 'playing') g.audio.playMusic(g.audio.mode);
+        }
+      };
+      setLoading(40, '载入资源…');
+      tasks.forEach((t) => {
+        let p;
+        try { p = Promise.resolve(t.run()); } catch (e) { p = Promise.resolve(false); }
+        p.catch(() => false).then(() => {
+          done++;
+          setLoading(40 + (done / total) * 58, t.label);
+          if (done >= total) finishAll();
+        });
+      });
+      // 兜底：最多等 20 秒，避免某个资源异常导致卡在载入界面
+      setTimeout(finishAll, 20000);
     } catch (e) {
       console.error(e);
+      finishLoading();
       const el = document.getElementById('fatal');
       if (el) { el.classList.remove('hidden'); el.textContent = '游戏初始化失败：' + (e && e.message ? e.message : e); }
     }
